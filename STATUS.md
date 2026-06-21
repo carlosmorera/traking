@@ -52,7 +52,7 @@ documentados.
 - [x] Repositorio Git inicializado con remoto `origin` e historial de commits.
 - [!] Auditoria npm:
   - Frontend: 2 vulnerabilidades moderadas.
-  - Mobile: 35 vulnerabilidades, 12 altas.
+  - Mobile: 12 vulnerabilidades moderadas, 0 altas y 0 criticas.
 
 ## P0 - Flujo critico y evidencia funcional
 
@@ -223,16 +223,25 @@ documentados.
 ### 6. Mobile offline-first
 
 - [x] Cola local WatermelonDB y sincronizacion en lote en primer plano.
-- [ ] Actualizar Expo/React Native y dependencias vulnerables.
+- [x] Actualizar Expo/React Native y dependencias vulnerables.
   - Criterio: prebuild, typecheck y auditoria no reportan vulnerabilidades altas
     corregibles.
+  - Evidencia: Expo SDK 56.0.12, React Native 0.85.3, React 19.2.3,
+    WatermelonDB 0.28.0, `npm run typecheck` y `expo prebuild` exitosos;
+    `npm audit` reporta 12 vulnerabilidades moderadas y ninguna alta/critica.
+  - Observacion: Expo Doctor pasa 20 de 21 verificaciones. La restante es
+    metadata de React Native Directory que marca WatermelonDB como no probado
+    oficialmente sobre New Architecture; el prebuild con SDK 56 finaliza.
 - [x] Agregar identidad persistente de dispositivo y `eventId`.
   - Criterio: reintentos conservan el mismo identificador de evento.
   - Evidencia: identidad de instalacion persistida en WatermelonDB, migracion de
     cola legacy y `eventId` almacenado antes del primer intento de red.
-- [ ] Implementar captura y sincronizacion en segundo plano.
+- [~] Implementar captura y sincronizacion en segundo plano.
   - Criterio: la cola continua capturando/sincronizando bajo las restricciones
     documentadas de Android/iOS.
+  - Avance: puertos `BackgroundTelemetryUseCase`,
+    `BackgroundLocationCapturePort` y `BackgroundTelemetryTaskPort` definidos;
+    adaptadores Expo TaskManager/Location pendientes de aprobacion.
 - [x] Soportar acknowledgements parciales.
   - Criterio: solo se eliminan registros confirmados; rechazados conservan causa
     e intentos.
@@ -285,8 +294,10 @@ documentados.
   criterio de cierre.
 - Las restricciones de background execution de iOS pueden impedir captura
   continua; la estrategia final debe documentar diferencias por plataforma.
-- La actualizacion mayor de Expo puede requerir sustituir WatermelonDB por
-  `expo-sqlite` si el adaptador nativo no es compatible.
+- WatermelonDB 0.28 declara soporte para React Native 0.74+, pero React Native
+  Directory aun no lo marca como probado sobre New Architecture. La compilacion
+  nativa debe validarse en CI o en un host con Android SDK; `expo prebuild`
+  funciona con Expo SDK 56.
 - El outbox analitico entrega al menos una vez. Una caida entre la confirmacion
   de Kafka y el marcado `published_at` puede republicar el mismo `eventId`;
   Druid debe tratar esa identidad como clave de reconciliacion.
