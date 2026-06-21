@@ -93,6 +93,11 @@ El portal abre SSE y solicita el snapshot inicial en paralelo. La mezcla compara
 `occurredAt`, por lo que una respuesta REST tardía o telemetría fuera de orden
 no reemplaza una posición más reciente.
 
+El mapa operativo usa MapLibre GL JS con tiles de OpenStreetMap. Los puntos se
+actualizan mediante una fuente GeoJSON sin reconstruir el mapa, distinguen
+vehículos detenidos y en movimiento, permiten inspeccionar velocidad y pueden
+reencuadrarse sobre toda la flota.
+
 El stream emite eventos separados `telemetry` y `alert`. Actualmente se generan
 alertas críticas por velocidad mayor a 90 km/h y advertencias por ignición
 apagada. EventSource reconecta automáticamente; la UI muestra `reconnecting` y
@@ -134,7 +139,7 @@ la búsqueda a zonas críticas.
 
 - Backend: `cd backend && go test ./...`
 - Integracion aislada: `make integration`
-- Web: `cd frontend && npm run build`
+- Web: `cd frontend && npm test && npm run build`
 - Mobile: `cd mobile && npm run typecheck`
 - Carga/caos: `make load VEHICLES=200 DURATION=2m`
 - Smoke end-to-end: `make smoke`

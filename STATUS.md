@@ -33,6 +33,9 @@ documentados.
   - HTTP: 15.0%.
   - TimescaleDB: 0.0%.
 - [x] `cd frontend && npm run build`
+- [x] `cd frontend && npm test`
+  - 4 pruebas Vitest sobre mezcla SSE/REST, reconexion, deduplicacion de alertas
+    y errores HTTP del agente.
 - [x] `cd mobile && npm run typecheck`
 - [x] `terraform fmt -check -recursive infra/aws`
 - [x] TimescaleDB y Kafka levantan con healthcheck saludable.
@@ -176,8 +179,12 @@ documentados.
 ### 5. Portal web
 
 - [x] Dashboard Next.js con resumen, alertas, SSE y chat.
-- [ ] Reemplazar mapa CSS por MapLibre con OpenStreetMap.
+- [x] Reemplazar mapa CSS por MapLibre con OpenStreetMap.
   - Criterio: posiciones reales se renderizan sobre un mapa navegable.
+  - Evidencia: 222 vehiculos hidratados sobre tiles OSM, controles de navegacion,
+    reencuadre y popup seguro; Chrome verifico canvas `723x378` en escritorio y
+    `322x378` en movil. El histograma de ambas capturas contiene los colores de
+    vehiculos en movimiento y detenidos.
 - [x] Hidratar estado inicial mediante REST y continuar por SSE.
   - Criterio: al recargar se muestran vehiculos existentes sin esperar eventos.
   - Evidencia: `GET /api/v1/vehicles/latest` con limite 1-1000, consulta
@@ -189,9 +196,15 @@ documentados.
   - Evidencia: reglas `speeding`/`ignition_off`, eventos `telemetry` y `alert`,
     keepalive, IDs idempotentes y validacion Chrome `open -> reconnecting ->
     open` conservando 220 filas y 2 alertas.
-- [ ] Manejar errores del agente.
+- [x] Manejar errores del agente.
   - Criterio: respuestas no exitosas no se interpretan como una respuesta valida.
-- [ ] Agregar pruebas de componentes y hook SSE.
+  - Evidencia: el chat muestra un mensaje con `role=alert`, conserva la consulta
+    y no inserta respuestas invalidas; prueba de componente con respuesta `400`.
+- [x] Agregar pruebas de componentes y hook SSE.
+  - Criterio: la mezcla inicial, reconexion, alertas y errores del chat tienen
+    pruebas automatizadas.
+  - Evidencia: `npm test`, 2 archivos y 4 pruebas exitosas con Vitest, jsdom y
+    Testing Library.
 
 ### 6. Mobile offline-first
 

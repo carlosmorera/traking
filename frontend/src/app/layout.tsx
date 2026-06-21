@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./styles.css";
+import "maplibre-gl/dist/maplibre-gl.css";
 
 export const metadata: Metadata = {
   title: "Fleet Monitoring Portal",

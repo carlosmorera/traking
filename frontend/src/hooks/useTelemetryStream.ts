@@ -3,26 +3,29 @@
 import { useEffect, useMemo, useReducer } from "react";
 import type { FleetAlert, FleetSnapshot, StreamState, TelemetryPoint } from "../lib/types";
 
-type State = {
+export type TelemetryStreamState = {
   status: StreamState;
   points: Record<string, TelemetryPoint>;
   alerts: Record<string, FleetAlert>;
   lastEventAt?: string;
 };
 
-type Action =
+export type TelemetryStreamAction =
   | { type: "status"; status: StreamState }
   | { type: "telemetry"; point: TelemetryPoint }
   | { type: "alert"; alert: FleetAlert }
   | { type: "snapshot"; points: TelemetryPoint[] };
 
-const initialState: State = {
+export const initialTelemetryState: TelemetryStreamState = {
   status: "connecting",
   points: {},
   alerts: {}
 };
 
-function reducer(state: State, action: Action): State {
+export function telemetryReducer(
+  state: TelemetryStreamState,
+  action: TelemetryStreamAction
+): TelemetryStreamState {
   if (action.type === "status") {
     return { ...state, status: action.status };
   }
@@ -67,7 +70,7 @@ function reducer(state: State, action: Action): State {
 }
 
 export function useTelemetryStream(apiURL: string) {
-  const [state, dispatch] = useReducer(reducer, initialState);
+  const [state, dispatch] = useReducer(telemetryReducer, initialTelemetryState);
 
   useEffect(() => {
     const controller = new AbortController();
