@@ -1,0 +1,254 @@
+# Estado del proyecto: Fleet Monitoring Platform
+
+Ultima actualizacion: 2026-06-20
+
+## Convenciones
+
+- `[ ]` Pendiente
+- `[~]` En progreso
+- `[x]` Finalizado y verificado
+- `[!]` Bloqueado
+
+## Estado general
+
+El proyecto es un MVP funcional con backend, portal web, persistencia de series de
+tiempo, Kafka, Druid y aplicacion movil offline-first. El flujo critico P0 ya usa
+Kafka como frontera asincrona, persiste con idempotencia y cuenta con un smoke
+test reproducible. Druid, mobile en segundo plano, endurecimiento de resiliencia
+y entregables aun impiden considerar terminada la prueba tecnica.
+
+Objetivo de cierre: prueba tecnica solida, reproducible localmente, con LLM
+opcional, infraestructura AWS validable sin `terraform apply` y entregables
+documentados.
+
+## Evidencias actuales
+
+- [x] `cd backend && go test ./...`
+- [x] `cd backend && go test -race -cover ./...`
+  - Dominio: 76.0%.
+  - Aplicacion: 86.1%.
+  - Adaptador Kafka: 15.8%.
+  - Adaptador resiliente: 78.9%.
+  - Circuit breaker: 95.5%.
+  - HTTP: 15.0%.
+  - TimescaleDB: 0.0%.
+- [x] `cd frontend && npm run build`
+- [x] `cd mobile && npm run typecheck`
+- [x] `terraform fmt -check -recursive infra/aws`
+- [x] TimescaleDB y Kafka levantan con healthcheck saludable.
+- [x] Backend responde `GET /healthz`.
+- [x] Frontend responde en `http://localhost:3000`.
+- [x] `make smoke` valida HTTP -> Kafka -> TimescaleDB -> SSE y supresion de
+  duplicados.
+- [x] Mensajes Kafka malformados se verificaron en
+  `vehicle.telemetry.dlq.v1` con causa, offset y payload.
+- [x] Druid inicia con el perfil `analytics`; los seis servicios permanecieron
+  estables y el supervisor analitico proceso el tópico con lag 0.
+- [x] k6 se ejecuta mediante una imagen Docker fijada por digest.
+- [!] El directorio no es un repositorio Git; no existe historial de commits.
+- [!] Auditoria npm:
+  - Frontend: 2 vulnerabilidades moderadas.
+  - Mobile: 35 vulnerabilidades, 12 altas.
+
+## P0 - Flujo critico y evidencia funcional
+
+### 1. Arquitectura de ingesta Kafka
+
+- [x] Definir contratos hexagonales para productor Kafka e idempotencia.
+  - Criterio: los puertos permiten publicar individualmente/en lote y persistir
+    un evento exactamente una vez desde la perspectiva de la aplicacion.
+  - Evidencia: `TelemetryCommandPublisher`,
+    `IdempotentTelemetryRepository` y `go test ./...`.
+- [x] Incorporar `eventId` y `schemaVersion` al dominio y contratos HTTP/Kafka.
+  - Criterio: nuevos clientes pueden enviar ambos campos y los clientes
+    anteriores siguen siendo aceptados mediante valores generados en el borde.
+  - Evidencia: identidad legacy determinista, validacion de version y pruebas de
+    dominio.
+- [x] Implementar productor Kafka para ingesta HTTP.
+  - Criterio: `POST /api/v1/telemetry` confirma `202` solo despues de que Kafka
+    acepte el mensaje; no escribe directamente en TimescaleDB.
+- [x] Implementar publicacion Kafka en lote.
+  - Criterio: `/bulk` publica hasta 1000 eventos con resultado por elemento y no
+    realiza escrituras directas en TimescaleDB.
+- [x] Persistir y emitir SSE exclusivamente desde el consumidor Kafka.
+  - Criterio: apagar el consumidor impide nuevas filas y eventos SSE aunque HTTP
+    siga aceptando mensajes en Kafka.
+- [x] Agregar idempotencia por `eventId`.
+  - Criterio: reenviar el mismo evento produce una sola fila y no duplica SSE.
+- [x] Agregar DLQ para eventos no procesables.
+  - Criterio: JSON invalido o eventos que agotan reintentos llegan a
+    `vehicle.telemetry.dlq.v1` con causa y metadatos de origen.
+- [x] Agregar retries con backoff exponencial y jitter.
+  - Criterio: errores transitorios se reintentan con limite; errores permanentes
+    no bloquean indefinidamente una particion.
+  - Evidencia: pruebas de tres intentos transitorios y corte inmediato para
+    errores permanentes.
+- [x] Validar HTTP -> Kafka -> TimescaleDB -> SSE.
+  - Criterio: smoke test automatizado demuestra el recorrido completo.
+  - Evidencia: `bash tests/smoke/ingestion.sh`.
+
+### 2. Resiliencia y healthchecks
+
+- [x] Corregir circuit breaker con estados closed/open/half-open.
+  - Criterio: solo una solicitud de prueba entra durante half-open y existen
+    pruebas concurrentes.
+  - Evidencia: pruebas concurrentes con una sola sonda y reapertura por fallo.
+- [x] Separar breakers por dependencia.
+  - Criterio: fallos de lectura no abren el circuito de escritura ni viceversa.
+  - Evidencia: breakers independientes y prueba del adaptador resiliente.
+- [x] Agregar `/health/live` y `/health/ready`.
+  - Criterio: readiness refleja TimescaleDB y Kafka; liveness no depende de
+    servicios externos.
+  - Evidencia: `200 ready` con ambas dependencias sanas; instancia temporal con
+    Kafka inaccesible mantuvo `200 live` y devolvio `503 not_ready`.
+- [x] Clasificar errores HTTP.
+  - Criterio: validacion, indisponibilidad, timeout y conflicto tienen codigos
+    estables y status HTTP coherentes.
+  - Evidencia: pruebas de validacion, not found, timeout, cancelacion, circuito
+    abierto e indisponibilidad.
+
+### 7. Pruebas y carga
+
+- [x] Pruebas unitarias de ingesta, retry, circuit breaker y handlers.
+  - Criterio: las rutas criticas tienen pruebas de exito, duplicado, timeout y
+    dependencia no disponible.
+  - Evidencia: handlers 30.1%, aplicacion 86.1%, adaptador resiliente 78.9% y
+    circuit breaker 95.5%.
+- [x] Integracion con Kafka y TimescaleDB.
+  - Criterio: pruebas reproducibles levantan dependencias aisladas y limpian sus
+    datos.
+  - Evidencia: `make integration` usa `docker-compose.test.yml`, aplica
+    migraciones, ejecuta adaptadores reales y elimina contenedores/volumenes.
+- [x] Corregir escenario k6.
+  - Criterio: 10% reenvia exactamente el mismo `eventId`; 5% son errores
+    esperados y no contaminan la metrica de fallos inesperados.
+  - Evidencia: payload previo por VU y metrica `unexpected_failures`.
+- [x] Ejecutar carga de 200 vehiculos durante 2 minutos.
+  - Criterio: p95 menor a 750 ms, sin perdida de eventos validos y una fila por
+    `eventId`.
+  - Evidencia: 23,800 solicitudes, 197.30 req/s, p95 18.06 ms, 0% fallos
+    inesperados, lag Kafka 0 y 0 `eventId` duplicados.
+
+## P1 - Capacidades completas de la prueba
+
+### 3. Druid y analitica
+
+- [x] Alinear el contrato analitico con los eventos Kafka.
+  - Criterio: `distanceMeters` y `stoppedSeconds` son producidos o calculados de
+    forma verificable antes de la ingesta.
+  - Evidencia: tópico `vehicle.telemetry.analytics.v1`, cálculo Haversine,
+    intervalos detenidos limitados a cinco minutos y pruebas unitarias.
+- [x] Crear perfil Compose `analytics` de bajo consumo.
+  - Criterio: Druid inicia sin terminaciones 137 en el entorno local.
+  - Evidencia: seis servicios estables; consumo observado aproximado de 2.2 GiB.
+- [x] Automatizar registro del supervisor.
+  - Criterio: el datasource se crea mediante comando documentado e idempotente.
+  - Evidencia: `make analytics-register` crea el tópico, retira el supervisor
+    legado, espera salud y registra `vehicle_telemetry_analytics`.
+- [x] Validar consulta analitica.
+  - Criterio: Druid devuelve eventos, distancia y tiempo detenido por vehiculo y
+    minuto con valores coherentes.
+  - Evidencia: `make analytics-smoke` verificó 2 eventos, 15.70 metros y 30.0
+    segundos detenidos; supervisor saludable con lag 0.
+
+### 4. Agente operativo
+
+- [x] Consulta parametrizada de vehiculos detenidos.
+- [x] Filtrado basico de zonas criticas.
+- [x] Definir puertos `AgentPlanner` y `FleetTool`.
+  - Criterio: la capa de aplicacion no depende de un proveedor LLM.
+  - Evidencia: planes tipados con intents allow-listed y herramientas sin SQL.
+- [x] Integrar LLM opcional con fallback determinista.
+  - Criterio: la misma demo funciona con y sin credenciales externas.
+  - Evidencia: adaptador LangChain OpenAI-compatible en JSON mode; solo se
+    habilita con `AGENT_LLM_API_KEY` y `AGENT_LLM_MODEL`.
+- [x] Rechazar intents desconocidos y prompt injection.
+  - Criterio: ninguna entrada genera SQL libre; hay limites de filas y tiempo.
+  - Evidencia: consulta valida `200`, intent desconocido `400`; una instruccion
+    `DROP TABLE` incrustada solo produjo el intent `stopped_vehicles`.
+- [ ] Persistir geocercas.
+  - Criterio: las zonas criticas no estan hardcodeadas y se consultan mediante
+    un puerto del dominio.
+  - Estado: entidad `Geofence` y puerto `GeofenceRepository` definidos;
+    migracion y adaptador pendientes de aprobacion.
+
+### 5. Portal web
+
+- [x] Dashboard Next.js con resumen, alertas, SSE y chat.
+- [ ] Reemplazar mapa CSS por MapLibre con OpenStreetMap.
+  - Criterio: posiciones reales se renderizan sobre un mapa navegable.
+- [ ] Hidratar estado inicial mediante REST y continuar por SSE.
+  - Criterio: al recargar se muestran vehiculos existentes sin esperar eventos.
+- [ ] Agregar eventos SSE tipados y reconexion observable.
+  - Criterio: telemetria y alertas tienen tipos separados; la UI comunica
+    conexion, reconexion y error sin perder el estado existente.
+- [ ] Manejar errores del agente.
+  - Criterio: respuestas no exitosas no se interpretan como una respuesta valida.
+- [ ] Agregar pruebas de componentes y hook SSE.
+
+### 6. Mobile offline-first
+
+- [x] Cola local WatermelonDB y sincronizacion en lote en primer plano.
+- [ ] Actualizar Expo/React Native y dependencias vulnerables.
+  - Criterio: prebuild, typecheck y auditoria no reportan vulnerabilidades altas
+    corregibles.
+- [ ] Agregar identidad persistente de dispositivo y `eventId`.
+  - Criterio: reintentos conservan el mismo identificador de evento.
+- [ ] Implementar captura y sincronizacion en segundo plano.
+  - Criterio: la cola continua capturando/sincronizando bajo las restricciones
+    documentadas de Android/iOS.
+- [ ] Soportar acknowledgements parciales.
+  - Criterio: solo se eliminan registros confirmados; rechazados conservan causa
+    e intentos.
+- [ ] Validar modo avion, reinicio y reconexion en emulador/dispositivo.
+- [ ] Generar artefacto Android mediante CI/Fastlane.
+
+## P2 - Infraestructura y entrega
+
+### 8. Terraform y CI/CD
+
+- [x] Base Terraform con VPC y log group.
+- [x] Workflow mobile de typecheck.
+- [x] Lane Fastlane Android declarada.
+- [ ] Modelar red, ECS/ALB, MSK, secretos, logs y servicios de datos.
+  - Criterio: modulos documentados pasan `terraform validate` y analisis
+    estatico sin aplicar infraestructura.
+- [ ] Agregar CI global.
+  - Criterio: Go, Next.js, mobile, Terraform y smoke tests Compose se ejecutan
+    en pull requests.
+- [ ] Validar Fastlane con artefacto real.
+
+### 9. Documentacion y entregables
+
+- [ ] Inicializar repositorio Git.
+- [ ] Crear historial de commits estructurado durante la implementacion.
+- [ ] Completar README con arquitectura, contratos, ejecucion y limitaciones.
+- [ ] Ampliar auditoria de IA con evidencia de decisiones.
+- [ ] Agregar `make demo` y smoke test reproducible.
+- [ ] Documentar resultados de carga y matriz de requisitos del PDF.
+- [ ] Preparar guion de sustentacion de 5 a 10 minutos.
+
+## Decisiones
+
+- El objetivo es una prueba tecnica solida, no una plataforma corporativa lista
+  para produccion.
+- El LLM sera opcional y tendra fallback determinista.
+- Terraform se validara estaticamente; no se ejecutara `terraform apply`.
+- Kafka sera la frontera asincrona principal: HTTP publica, el consumidor
+  persiste y SSE se emite despues de persistir.
+- La idempotencia se basara en `eventId`; `vehicleId + occurredAt` se conservara
+  como compatibilidad y restriccion de negocio.
+
+## Riesgos y deuda aceptada
+
+- Autenticacion, autorizacion y aislamiento multi-tenant quedan fuera del alcance
+  principal y deben documentarse como evolucion.
+- Alta disponibilidad, SLO, autoscaling y despliegue AWS real no forman parte del
+  criterio de cierre.
+- Las restricciones de background execution de iOS pueden impedir captura
+  continua; la estrategia final debe documentar diferencias por plataforma.
+- La actualizacion mayor de Expo puede requerir sustituir WatermelonDB por
+  `expo-sqlite` si el adaptador nativo no es compatible.
+- La publicación analítica ocurre después de persistir y usa los reintentos del
+  productor Kafka, pero todavía no existe outbox transaccional. Una caída
+  prolongada de Kafka podría requerir reprocesar eventos desde TimescaleDB.

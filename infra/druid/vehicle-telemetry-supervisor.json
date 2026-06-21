@@ -1,0 +1,70 @@
+{
+  "type": "kafka",
+  "spec": {
+    "dataSchema": {
+      "dataSource": "vehicle_telemetry_analytics",
+      "timestampSpec": {
+        "column": "occurredAt",
+        "format": "iso"
+      },
+      "dimensionsSpec": {
+        "dimensions": [
+          "vehicleId",
+          "eventId",
+          {
+            "name": "schemaVersion",
+            "type": "long"
+          },
+          "driverId",
+          "source",
+          {
+            "name": "ignitionOn",
+            "type": "string"
+          }
+        ]
+      },
+      "metricsSpec": [
+        {
+          "type": "count",
+          "name": "events"
+        },
+        {
+          "type": "doubleSum",
+          "name": "distanceMeters",
+          "fieldName": "distanceMeters"
+        },
+        {
+          "type": "doubleMax",
+          "name": "maxSpeedKph",
+          "fieldName": "speedKph"
+        },
+        {
+          "type": "doubleSum",
+          "name": "stoppedSeconds",
+          "fieldName": "stoppedSeconds"
+        }
+      ],
+      "granularitySpec": {
+        "type": "uniform",
+        "segmentGranularity": "DAY",
+        "queryGranularity": "MINUTE",
+        "rollup": true
+      }
+    },
+    "ioConfig": {
+      "topic": "vehicle.telemetry.analytics.v1",
+      "inputFormat": {
+        "type": "json"
+      },
+      "consumerProperties": {
+        "bootstrap.servers": "kafka:9094"
+      },
+      "useEarliestOffset": true
+    },
+    "tuningConfig": {
+      "type": "kafka",
+      "maxRowsPerSegment": 500000,
+      "logParseExceptions": true
+    }
+  }
+}

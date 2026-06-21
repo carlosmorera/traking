@@ -1,0 +1,10 @@
+{
+  "expo": {
+    "name": "Fleet Driver",
+    "slug": "fleet-driver",
+    "scheme": "fleetdriver",
+    "plugins": ["expo-location"],
+    "ios": { "supportsTablet": false },
+    "android": { "package": "com.fleet.driver" }
+  }
+}

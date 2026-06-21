@@ -1,0 +1,9 @@
+default_platform(:android)
+
+platform :android do
+  desc "Build Android release artifact for the driver app"
+  lane :build_release do
+    sh("cd .. && npx expo prebuild --platform android --non-interactive")
+    gradle(project_dir: "../android", task: "assemble", build_type: "Release")
+  end
+end

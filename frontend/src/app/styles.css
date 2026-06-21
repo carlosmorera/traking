@@ -1,0 +1,156 @@
+:root {
+  color-scheme: light;
+  --bg: #f5f7f8;
+  --surface: #ffffff;
+  --ink: #182026;
+  --muted: #5d6972;
+  --line: #dce3e7;
+  --teal: #0f766e;
+  --blue: #2563eb;
+  --red: #b42318;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+.shell {
+  width: min(1180px, calc(100% - 32px));
+  margin: 0 auto;
+  padding: 28px 0;
+}
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+.topbar p { margin: 0 0 4px; color: var(--teal); font-weight: 700; }
+.topbar h1 { margin: 0; font-size: clamp(26px, 4vw, 40px); letter-spacing: 0; }
+.status {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 8px 12px;
+  background: var(--surface);
+  color: var(--muted);
+  text-transform: capitalize;
+}
+.status-open { color: var(--teal); }
+.status-error { color: var(--red); }
+.summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.metric, .panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.metric {
+  min-height: 112px;
+  padding: 16px;
+  display: grid;
+  align-content: space-between;
+  gap: 8px;
+}
+.metric svg { color: var(--blue); }
+.metric span { color: var(--muted); font-size: 14px; }
+.metric strong { font-size: 24px; }
+.panel { padding: 16px; }
+.section-title { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.section-title h2 { margin: 0; font-size: 18px; }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; min-width: 760px; }
+th, td { padding: 12px 10px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+th { color: var(--muted); font-size: 13px; font-weight: 700; }
+.bearing { display: flex; align-items: center; gap: 6px; }
+.empty { color: var(--muted); text-align: center; }
+@media (max-width: 760px) {
+  .topbar { align-items: flex-start; flex-direction: column; }
+  .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.ops-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(320px, 0.8fr);
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.side-stack { display: grid; gap: 16px; }
+.map-panel { min-height: 420px; }
+.map-surface {
+  position: relative;
+  min-height: 340px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  background:
+    linear-gradient(90deg, rgba(15, 118, 110, 0.08) 1px, transparent 1px),
+    linear-gradient(0deg, rgba(37, 99, 235, 0.08) 1px, transparent 1px),
+    #eef5f3;
+  background-size: 42px 42px;
+}
+.zone {
+  position: absolute;
+  border: 1px solid rgba(15, 118, 110, 0.28);
+  background: rgba(15, 118, 110, 0.08);
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 6px;
+}
+.zone-a { left: 18%; top: 42%; width: 28%; height: 26%; }
+.zone-b { left: 48%; top: 22%; width: 34%; height: 22%; }
+.vehicle-dot {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--blue);
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 8px rgba(24, 32, 38, 0.25);
+  transform: translate(-50%, -50%);
+}
+.vehicle-dot-idle { background: var(--red); }
+.alert-list { display: grid; gap: 8px; }
+.alert-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+  padding: 10px 0;
+}
+.alert-row span { color: var(--muted); }
+.chat-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 42px;
+  gap: 8px;
+}
+.chat-form input {
+  min-height: 42px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0 12px;
+  font: inherit;
+}
+.chat-form button {
+  border: 0;
+  border-radius: 8px;
+  background: var(--blue);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+}
+.agent-answer { display: grid; gap: 8px; margin-top: 12px; }
+.agent-answer p { margin: 0; color: var(--ink); }
+.agent-answer span { color: var(--muted); font-size: 13px; }
+@media (max-width: 980px) {
+  .ops-grid { grid-template-columns: 1fr; }
+}

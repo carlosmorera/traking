@@ -1,0 +1,155 @@
+package application
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"time"
+
+	"github.com/carlos/fleet-monitoring/backend/internal/domain"
+	"github.com/carlos/fleet-monitoring/backend/internal/ports"
+)
+
+type TelemetryCommandService struct {
+	publisher ports.TelemetryCommandPublisher
+	now       func() time.Time
+}
+
+func NewTelemetryCommandService(publisher ports.TelemetryCommandPublisher) *TelemetryCommandService {
+	return &TelemetryCommandService{publisher: publisher, now: time.Now}
+}
+
+// Ingest validates and publishes telemetry to the asynchronous command stream.
+// It deliberately performs no database work, keeping HTTP latency independent
+// from TimescaleDB and making Kafka the ingestion system of record.
+func (service *TelemetryCommandService) Ingest(ctx context.Context, point domain.TelemetryPoint) (domain.TelemetryPoint, error) {
+	point = service.prepare(point)
+	if err := point.Validate(service.now().UTC()); err != nil {
+		return domain.TelemetryPoint{}, err
+	}
+	if err := service.publisher.Publish(ctx, point); err != nil {
+		return domain.TelemetryPoint{}, err
+	}
+	return point, nil
+}
+
+func (service *TelemetryCommandService) IngestBatch(ctx context.Context, points []domain.TelemetryPoint) []ports.PublishResult {
+	results := make([]ports.PublishResult, len(points))
+	validPoints := make([]domain.TelemetryPoint, 0, len(points))
+	validIndexes := make([]int, 0, len(points))
+	now := service.now().UTC()
+
+	for index, point := range points {
+		point = service.prepare(point)
+		results[index].Point = point
+		if err := point.Validate(now); err != nil {
+			results[index].Err = err
+			continue
+		}
+		validPoints = append(validPoints, point)
+		validIndexes = append(validIndexes, index)
+	}
+
+	if len(validPoints) == 0 {
+		return results
+	}
+	published := service.publisher.PublishBatch(ctx, validPoints)
+	for index, resultIndex := range validIndexes {
+		if index >= len(published) {
+			results[resultIndex].Err = context.Canceled
+			continue
+		}
+		results[resultIndex] = published[index]
+	}
+	return results
+}
+
+func (service *TelemetryCommandService) prepare(point domain.TelemetryPoint) domain.TelemetryPoint {
+	point = point.WithCompatibleIdentity()
+	if point.ReceivedAt.IsZero() {
+		point.ReceivedAt = service.now().UTC()
+	}
+	if point.Source == "" {
+		point.Source = "unknown"
+	}
+	if point.Metadata == nil {
+		point.Metadata = map[string]string{}
+	}
+	return point
+}
+
+type TelemetryProcessor struct {
+	repository         ports.IdempotentTelemetryRepository
+	publisher          ports.TelemetryPublisher
+	historyRepository  ports.TelemetryHistoryRepository
+	analyticsPublisher ports.TelemetryAnalyticsPublisher
+	logger             *slog.Logger
+	now                func() time.Time
+}
+
+func NewTelemetryProcessor(
+	repository ports.IdempotentTelemetryRepository,
+	publisher ports.TelemetryPublisher,
+	logger *slog.Logger,
+) *TelemetryProcessor {
+	return &TelemetryProcessor{
+		repository: repository,
+		publisher:  publisher,
+		logger:     logger,
+		now:        time.Now,
+	}
+}
+
+func (service *TelemetryProcessor) WithAnalytics(
+	historyRepository ports.TelemetryHistoryRepository,
+	analyticsPublisher ports.TelemetryAnalyticsPublisher,
+) *TelemetryProcessor {
+	service.historyRepository = historyRepository
+	service.analyticsPublisher = analyticsPublisher
+	return service
+}
+
+// Process persists a consumed event once and publishes it to real-time clients
+// only after the transaction commits. Duplicate deliveries are acknowledged
+// without producing duplicate SSE notifications.
+func (service *TelemetryProcessor) Process(ctx context.Context, point domain.TelemetryPoint) (bool, error) {
+	point = point.WithCompatibleIdentity()
+	if point.ReceivedAt.IsZero() {
+		point.ReceivedAt = service.now().UTC()
+	}
+	if point.Source == "" {
+		point.Source = "unknown"
+	}
+	if point.Metadata == nil {
+		point.Metadata = map[string]string{}
+	}
+	if err := point.Validate(service.now().UTC()); err != nil {
+		return false, err
+	}
+
+	var previous *domain.TelemetryPoint
+	if service.historyRepository != nil {
+		historyPoint, historyErr := service.historyRepository.PreviousByVehicle(ctx, point.VehicleID, point.OccurredAt)
+		if historyErr != nil && !errors.Is(historyErr, domain.ErrTelemetryNotFound) {
+			return false, historyErr
+		}
+		if historyErr == nil {
+			previous = &historyPoint
+		}
+	}
+
+	inserted, err := service.repository.SaveIfAbsent(ctx, point)
+	if err != nil || !inserted {
+		return inserted, err
+	}
+	if err := service.publisher.Publish(ctx, point); err != nil {
+		service.logger.Warn("telemetry SSE publish failed", "event_id", point.EventID, "error", err)
+	}
+	if service.analyticsPublisher != nil {
+		event := domain.BuildTelemetryAnalytics(point, previous)
+		if err := service.analyticsPublisher.PublishAnalytics(ctx, event); err != nil {
+			service.logger.Warn("telemetry analytics publish failed", "event_id", point.EventID, "error", err)
+		}
+	}
+	return true, nil
+}
