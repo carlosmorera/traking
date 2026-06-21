@@ -24,6 +24,10 @@ type telemetryBulkResponse struct {
 	Results []telemetryBulkResult `json:"results"`
 }
 
+type fleetSnapshotResponse struct {
+	Vehicles []telemetryResponse `json:"vehicles"`
+}
+
 type telemetryBulkResult struct {
 	EventID       string `json:"eventId,omitempty"`
 	SchemaVersion int    `json:"schemaVersion,omitempty"`

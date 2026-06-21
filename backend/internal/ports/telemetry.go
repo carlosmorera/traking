@@ -48,8 +48,22 @@ type TelemetryHistoryRepository interface {
 	PreviousByVehicle(ctx context.Context, vehicleID string, before time.Time) (domain.TelemetryPoint, error)
 }
 
+// FleetSnapshotRepository returns the latest persisted point per vehicle for
+// initial UI hydration. The explicit limit bounds query and response size;
+// real-time updates continue through SSE after the snapshot is loaded.
+type FleetSnapshotRepository interface {
+	LatestFleet(ctx context.Context, limit int) ([]domain.TelemetryPoint, error)
+}
+
 type TelemetryPublisher interface {
 	Publish(ctx context.Context, point domain.TelemetryPoint) error
+}
+
+// FleetAlertPublisher emits typed operational alerts independently from raw
+// telemetry, allowing SSE clients to subscribe to explicit `alert` events
+// without reimplementing business rules in the UI.
+type FleetAlertPublisher interface {
+	PublishAlert(ctx context.Context, alert domain.FleetAlert) error
 }
 
 // TelemetryAnalyticsPublisher sends enriched, immutable metrics to the stream

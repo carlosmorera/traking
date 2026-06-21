@@ -30,6 +30,10 @@ func (repository *repositoryStub) PreviousByVehicle(context.Context, string, tim
 	return domain.TelemetryPoint{}, repository.latestErr
 }
 
+func (repository *repositoryStub) LatestFleet(context.Context, int) ([]domain.TelemetryPoint, error) {
+	return nil, repository.latestErr
+}
+
 func TestTelemetryRepositoryUsesIndependentReadAndWriteBreakers(t *testing.T) {
 	dependencyErr := errors.New("write failed")
 	inner := &repositoryStub{saveErr: dependencyErr}

@@ -70,6 +70,8 @@ npm run start
 - `POST /api/v1/telemetry/bulk` publica hasta 1000 eventos y devuelve resultado
   por elemento.
 - `GET /api/v1/vehicles/{vehicleId}/telemetry/latest` consulta la ultima coordenada.
+- `GET /api/v1/vehicles/latest?limit=500` devuelve el último punto por vehículo
+  para hidratar el portal antes de recibir nuevos eventos.
 - `GET /api/v1/telemetry/stream` emite eventos SSE en tiempo real.
 - `POST /api/v1/assistant/query` consulta el agente operativo.
 - `GET /healthz` alias compatible de liveness.
@@ -86,6 +88,10 @@ Después de persistir, el procesador consulta el punto anterior, calcula
 distancia Haversine y tiempo detenido, y publica el evento enriquecido en
 `vehicle.telemetry.analytics.v1`. Druid consume este tópico en el datasource
 `vehicle_telemetry_analytics`.
+
+El portal abre SSE y solicita el snapshot inicial en paralelo. La mezcla compara
+`occurredAt`, por lo que una respuesta REST tardía o telemetría fuera de orden
+no reemplaza una posición más reciente.
 
 ## Agente operativo
 
@@ -106,6 +112,11 @@ export AGENT_LLM_BASE_URL=https://provider.example/v1
 Si el proveedor falla o devuelve una respuesta inválida, el agente usa el
 planner determinista. La salida LLM se solicita en JSON mode, rechaza campos
 desconocidos y valida intent, duración y filtros antes de ejecutar herramientas.
+
+Las zonas operativas se almacenan en `geofences`. La migración 003 crea las
+restricciones de coordenadas y carga de forma idempotente `Bogota Centro` y
+`Corredor Calle 80`; el agente consulta únicamente zonas activas y puede limitar
+la búsqueda a zonas críticas.
 
 
 ## Auditoria de IA

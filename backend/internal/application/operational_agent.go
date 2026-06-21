@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/carlos/fleet-monitoring/backend/internal/domain"
 	"github.com/carlos/fleet-monitoring/backend/internal/ports"
 	"golang.org/x/text/unicode/norm"
 )
@@ -19,14 +20,6 @@ var (
 	ErrUnsupportedIntent = errors.New("unsupported agent intent")
 	ErrInvalidAgentPlan  = errors.New("invalid agent plan")
 )
-
-type CriticalZone struct {
-	Name         string
-	MinLatitude  float64
-	MaxLatitude  float64
-	MinLongitude float64
-	MaxLongitude float64
-}
 
 type DeterministicPlanner struct{}
 
@@ -68,18 +61,12 @@ func (planner *FallbackPlanner) Plan(ctx context.Context, question string) (port
 }
 
 type FleetQueryTool struct {
-	queries       ports.FleetQueryRepository
-	criticalZones []CriticalZone
+	queries   ports.FleetQueryRepository
+	geofences ports.GeofenceRepository
 }
 
-func NewFleetQueryTool(queries ports.FleetQueryRepository) *FleetQueryTool {
-	return &FleetQueryTool{
-		queries: queries,
-		criticalZones: []CriticalZone{
-			{Name: "Bogota Centro", MinLatitude: 4.58, MaxLatitude: 4.66, MinLongitude: -74.12, MaxLongitude: -74.04},
-			{Name: "Corredor Calle 80", MinLatitude: 4.66, MaxLatitude: 4.74, MinLongitude: -74.16, MaxLongitude: -74.04},
-		},
-	}
+func NewFleetQueryTool(queries ports.FleetQueryRepository, geofences ports.GeofenceRepository) *FleetQueryTool {
+	return &FleetQueryTool{queries: queries, geofences: geofences}
 }
 
 func (tool *FleetQueryTool) Execute(ctx context.Context, plan ports.AgentPlan) ([]ports.StoppedVehicle, error) {
@@ -95,7 +82,11 @@ func (tool *FleetQueryTool) Execute(ctx context.Context, plan ports.AgentPlan) (
 	if err != nil {
 		return nil, err
 	}
-	return tool.annotateCriticalZones(vehicles, plan.CriticalOnly), nil
+	zones, err := tool.geofences.ListActive(ctx, plan.CriticalOnly)
+	if err != nil {
+		return nil, err
+	}
+	return tool.annotateGeofences(vehicles, zones, plan.CriticalOnly), nil
 }
 
 type OperationalAgent struct {
@@ -104,8 +95,8 @@ type OperationalAgent struct {
 	now     func() time.Time
 }
 
-func NewOperationalAgent(queries ports.FleetQueryRepository) *OperationalAgent {
-	return NewOperationalAgentWithPlanner(NewDeterministicPlanner(), NewFleetQueryTool(queries))
+func NewOperationalAgent(queries ports.FleetQueryRepository, geofences ports.GeofenceRepository) *OperationalAgent {
+	return NewOperationalAgentWithPlanner(NewDeterministicPlanner(), NewFleetQueryTool(queries, geofences))
 }
 
 func NewOperationalAgentWithPlanner(planner ports.AgentPlanner, tool ports.FleetTool) *OperationalAgent {
@@ -194,12 +185,15 @@ func normalizeQuestion(question string) string {
 	}, decomposed)
 }
 
-func (tool *FleetQueryTool) annotateCriticalZones(vehicles []ports.StoppedVehicle, criticalOnly bool) []ports.StoppedVehicle {
+func (tool *FleetQueryTool) annotateGeofences(
+	vehicles []ports.StoppedVehicle,
+	zones []domain.Geofence,
+	criticalOnly bool,
+) []ports.StoppedVehicle {
 	result := make([]ports.StoppedVehicle, 0, len(vehicles))
 	for _, vehicle := range vehicles {
-		for _, zone := range tool.criticalZones {
-			if vehicle.Latitude >= zone.MinLatitude && vehicle.Latitude <= zone.MaxLatitude &&
-				vehicle.Longitude >= zone.MinLongitude && vehicle.Longitude <= zone.MaxLongitude {
+		for _, zone := range zones {
+			if zone.Contains(vehicle.Latitude, vehicle.Longitude) {
 				vehicle.CriticalZone = zone.Name
 				break
 			}

@@ -93,6 +93,23 @@ func TestRepositorySaveIfAbsentAndLatest(t *testing.T) {
 	if previous.EventID != point.EventID {
 		t.Fatalf("expected previous event %s, got %s", point.EventID, previous.EventID)
 	}
+
+	snapshot, err := repository.LatestFleet(ctx, 1000)
+	if err != nil {
+		t.Fatalf("LatestFleet: %v", err)
+	}
+	var found bool
+	for _, snapshotPoint := range snapshot {
+		if snapshotPoint.VehicleID == point.VehicleID {
+			found = true
+			if snapshotPoint.EventID != next.EventID {
+				t.Fatalf("expected latest event %s, got %s", next.EventID, snapshotPoint.EventID)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("expected vehicle %s in snapshot", point.VehicleID)
+	}
 }
 
 func TestRepositoryLatestReturnsDomainNotFound(t *testing.T) {
@@ -119,5 +136,48 @@ func TestRepositoryLatestReturnsDomainNotFound(t *testing.T) {
 	_, err = repository.LatestByVehicle(ctx, fmt.Sprintf("missing-%d", time.Now().UnixNano()))
 	if err != domain.ErrTelemetryNotFound {
 		t.Fatalf("expected ErrTelemetryNotFound, got %v", err)
+	}
+}
+
+func TestRepositoryListsPersistedActiveGeofences(t *testing.T) {
+	port := os.Getenv("INTEGRATION_POSTGRES_PORT")
+	if port == "" {
+		port = "55432"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	repository, err := NewTelemetryRepository(ctx, Config{
+		Host:     "localhost",
+		Port:     port,
+		Database: "fleet_monitoring_test",
+		User:     "fleet",
+		Password: "fleet",
+		SSLMode:  "disable",
+	})
+	if err != nil {
+		t.Fatalf("connect repository: %v", err)
+	}
+	defer repository.Close()
+
+	critical, err := repository.ListActive(ctx, true)
+	if err != nil {
+		t.Fatalf("ListActive critical: %v", err)
+	}
+	if len(critical) != 2 {
+		t.Fatalf("expected 2 critical geofences, got %d", len(critical))
+	}
+	for _, geofence := range critical {
+		if !geofence.Active || !geofence.Critical {
+			t.Fatalf("unexpected geofence: %#v", geofence)
+		}
+	}
+
+	all, err := repository.ListActive(ctx, false)
+	if err != nil {
+		t.Fatalf("ListActive all: %v", err)
+	}
+	if len(all) < len(critical) {
+		t.Fatalf("expected all active geofences to include critical geofences")
 	}
 }

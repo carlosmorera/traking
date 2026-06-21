@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/carlos/fleet-monitoring/backend/internal/application"
@@ -18,18 +19,20 @@ func RegisterRoutes(
 	mux *http.ServeMux,
 	commandService ports.TelemetryIngestUseCase,
 	repository ports.TelemetryRepository,
+	snapshotRepository ports.FleetSnapshotRepository,
 	agent ports.OperationalAgent,
 	readiness ports.ReadinessUseCase,
 	hub *TelemetryHub,
 	logger *slog.Logger,
 ) {
 	handler := telemetryHandler{
-		commandService: commandService,
-		repository:     repository,
-		agent:          agent,
-		readiness:      readiness,
-		hub:            hub,
-		logger:         logger,
+		commandService:     commandService,
+		repository:         repository,
+		snapshotRepository: snapshotRepository,
+		agent:              agent,
+		readiness:          readiness,
+		hub:                hub,
+		logger:             logger,
 	}
 	mux.HandleFunc("GET /healthz", handler.live)
 	mux.HandleFunc("GET /health/live", handler.live)
@@ -37,17 +40,19 @@ func RegisterRoutes(
 	mux.HandleFunc("POST /api/v1/telemetry", handler.ingest)
 	mux.HandleFunc("POST /api/v1/telemetry/bulk", handler.ingestBulk)
 	mux.HandleFunc("GET /api/v1/vehicles/{vehicleId}/telemetry/latest", handler.latest)
+	mux.HandleFunc("GET /api/v1/vehicles/latest", handler.latestFleet)
 	mux.HandleFunc("POST /api/v1/assistant/query", handler.askAssistant)
 	mux.Handle("GET /api/v1/telemetry/stream", hub)
 }
 
 type telemetryHandler struct {
-	commandService ports.TelemetryIngestUseCase
-	repository     ports.TelemetryRepository
-	agent          ports.OperationalAgent
-	readiness      ports.ReadinessUseCase
-	hub            *TelemetryHub
-	logger         *slog.Logger
+	commandService     ports.TelemetryIngestUseCase
+	repository         ports.TelemetryRepository
+	snapshotRepository ports.FleetSnapshotRepository
+	agent              ports.OperationalAgent
+	readiness          ports.ReadinessUseCase
+	hub                *TelemetryHub
+	logger             *slog.Logger
 }
 
 func (handler telemetryHandler) live(w http.ResponseWriter, _ *http.Request) {
@@ -144,6 +149,29 @@ func (handler telemetryHandler) latest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, telemetryFromDomain(point))
+}
+
+func (handler telemetryHandler) latestFleet(w http.ResponseWriter, r *http.Request) {
+	limit := 500
+	if rawLimit := strings.TrimSpace(r.URL.Query().Get("limit")); rawLimit != "" {
+		parsed, err := strconv.Atoi(rawLimit)
+		if err != nil || parsed < 1 || parsed > 1000 {
+			writeError(w, http.StatusBadRequest, "invalid_limit")
+			return
+		}
+		limit = parsed
+	}
+
+	points, err := handler.snapshotRepository.LatestFleet(r.Context(), limit)
+	if err != nil {
+		writeAPIError(w, classifyError(err, http.StatusServiceUnavailable))
+		return
+	}
+	vehicles := make([]telemetryResponse, len(points))
+	for index, point := range points {
+		vehicles[index] = telemetryFromDomain(point)
+	}
+	writeJSON(w, http.StatusOK, fleetSnapshotResponse{Vehicles: vehicles})
 }
 
 type apiError struct {

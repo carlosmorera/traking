@@ -133,6 +133,80 @@ func (repository *TelemetryRepository) PreviousByVehicle(ctx context.Context, ve
 	`, vehicleID, before)
 }
 
+func (repository *TelemetryRepository) LatestFleet(ctx context.Context, limit int) ([]domain.TelemetryPoint, error) {
+	rows, err := repository.pool.Query(ctx, `
+		WITH latest AS (
+			SELECT DISTINCT ON (vehicle_id)
+				event_id,
+				schema_version,
+				vehicle_id,
+				COALESCE(driver_id, '') AS driver_id,
+				occurred_at,
+				latitude,
+				longitude,
+				speed_kph,
+				heading_degrees,
+				ignition_on,
+				source,
+				received_at,
+				metadata
+			FROM vehicle_telemetry
+			ORDER BY vehicle_id, occurred_at DESC
+		)
+		SELECT
+			event_id,
+			schema_version,
+			vehicle_id,
+			driver_id,
+			occurred_at,
+			latitude,
+			longitude,
+			speed_kph,
+			heading_degrees,
+			ignition_on,
+			source,
+			received_at,
+			metadata
+		FROM latest
+		ORDER BY occurred_at DESC
+		LIMIT $1
+	`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	points := make([]domain.TelemetryPoint, 0)
+	for rows.Next() {
+		var point domain.TelemetryPoint
+		var metadata []byte
+		if err := rows.Scan(
+			&point.EventID,
+			&point.SchemaVersion,
+			&point.VehicleID,
+			&point.DriverID,
+			&point.OccurredAt,
+			&point.Latitude,
+			&point.Longitude,
+			&point.SpeedKPH,
+			&point.HeadingDegrees,
+			&point.IgnitionOn,
+			&point.Source,
+			&point.ReceivedAt,
+			&metadata,
+		); err != nil {
+			return nil, err
+		}
+		if len(metadata) > 0 {
+			if err := json.Unmarshal(metadata, &point.Metadata); err != nil {
+				return nil, err
+			}
+		}
+		points = append(points, point)
+	}
+	return points, rows.Err()
+}
+
 func (repository *TelemetryRepository) telemetryPoint(ctx context.Context, suffix string, arguments ...any) (domain.TelemetryPoint, error) {
 	var point domain.TelemetryPoint
 	var metadata []byte
@@ -187,6 +261,47 @@ func nullable(value string) any {
 		return nil
 	}
 	return value
+}
+
+func (repository *TelemetryRepository) ListActive(ctx context.Context, criticalOnly bool) ([]domain.Geofence, error) {
+	rows, err := repository.pool.Query(ctx, `
+		SELECT
+			id,
+			name,
+			min_latitude,
+			max_latitude,
+			min_longitude,
+			max_longitude,
+			critical,
+			active
+		FROM geofences
+		WHERE active = TRUE
+		  AND ($1 = FALSE OR critical = TRUE)
+		ORDER BY name
+	`, criticalOnly)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	geofences := make([]domain.Geofence, 0)
+	for rows.Next() {
+		var geofence domain.Geofence
+		if err := rows.Scan(
+			&geofence.ID,
+			&geofence.Name,
+			&geofence.MinLatitude,
+			&geofence.MaxLatitude,
+			&geofence.MinLongitude,
+			&geofence.MaxLongitude,
+			&geofence.Critical,
+			&geofence.Active,
+		); err != nil {
+			return nil, err
+		}
+		geofences = append(geofences, geofence)
+	}
+	return geofences, rows.Err()
 }
 
 func (repository *TelemetryRepository) StoppedVehicles(ctx context.Context, minimumStopped time.Duration) ([]ports.StoppedVehicle, error) {

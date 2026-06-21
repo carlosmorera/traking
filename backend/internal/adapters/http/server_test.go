@@ -39,8 +39,10 @@ func (stub commandServiceStub) IngestBatch(_ context.Context, points []domain.Te
 }
 
 type telemetryRepositoryStub struct {
-	point domain.TelemetryPoint
-	err   error
+	point  domain.TelemetryPoint
+	points []domain.TelemetryPoint
+	err    error
+	limit  int
 }
 
 func (stub telemetryRepositoryStub) Save(context.Context, domain.TelemetryPoint) error {
@@ -49,6 +51,11 @@ func (stub telemetryRepositoryStub) Save(context.Context, domain.TelemetryPoint)
 
 func (stub telemetryRepositoryStub) LatestByVehicle(context.Context, string) (domain.TelemetryPoint, error) {
 	return stub.point, stub.err
+}
+
+func (stub *telemetryRepositoryStub) LatestFleet(_ context.Context, limit int) ([]domain.TelemetryPoint, error) {
+	stub.limit = limit
+	return stub.points, stub.err
 }
 
 type readinessStub struct {
@@ -231,5 +238,46 @@ func TestLatestDistinguishesNotFoundFromDependencyFailure(t *testing.T) {
 				t.Fatalf("expected code %q, got %#v", test.code, body)
 			}
 		})
+	}
+}
+
+func TestLatestFleetReturnsSnapshotAndAppliesLimit(t *testing.T) {
+	snapshot := &telemetryRepositoryStub{points: []domain.TelemetryPoint{
+		{
+			EventID:       "evt-1",
+			SchemaVersion: domain.CurrentTelemetrySchemaVersion,
+			VehicleID:     "veh-1",
+		},
+	}}
+	handler := telemetryHandler{snapshotRepository: snapshot}
+	response := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/vehicles/latest?limit=25", nil)
+
+	handler.latestFleet(response, request)
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", response.Code)
+	}
+	if snapshot.limit != 25 {
+		t.Fatalf("expected limit 25, got %d", snapshot.limit)
+	}
+	var body fleetSnapshotResponse
+	if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(body.Vehicles) != 1 || body.Vehicles[0].VehicleID != "veh-1" {
+		t.Fatalf("unexpected snapshot: %#v", body)
+	}
+}
+
+func TestLatestFleetRejectsInvalidLimit(t *testing.T) {
+	handler := telemetryHandler{snapshotRepository: &telemetryRepositoryStub{}}
+	response := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/vehicles/latest?limit=1001", nil)
+
+	handler.latestFleet(response, request)
+
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d", response.Code)
 	}
 }

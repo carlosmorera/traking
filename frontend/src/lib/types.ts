@@ -1,4 +1,6 @@
 export type TelemetryPoint = {
+  eventId: string;
+  schemaVersion: number;
   vehicleId: string;
   driverId?: string;
   occurredAt: string;
@@ -10,6 +12,10 @@ export type TelemetryPoint = {
   source: string;
   receivedAt: string;
   metadata: Record<string, string>;
+};
+
+export type FleetSnapshot = {
+  vehicles: TelemetryPoint[];
 };
 
 export type StreamState = "connecting" | "open" | "closed" | "error";

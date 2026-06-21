@@ -1,6 +1,6 @@
 # Estado del proyecto: Fleet Monitoring Platform
 
-Ultima actualizacion: 2026-06-20
+Ultima actualizacion: 2026-06-21
 
 ## Convenciones
 
@@ -166,22 +166,28 @@ documentados.
   - Criterio: ninguna entrada genera SQL libre; hay limites de filas y tiempo.
   - Evidencia: consulta valida `200`, intent desconocido `400`; una instruccion
     `DROP TABLE` incrustada solo produjo el intent `stopped_vehicles`.
-- [ ] Persistir geocercas.
+- [x] Persistir geocercas.
   - Criterio: las zonas criticas no estan hardcodeadas y se consultan mediante
     un puerto del dominio.
-  - Estado: entidad `Geofence` y puerto `GeofenceRepository` definidos;
-    migracion y adaptador pendientes de aprobacion.
+  - Evidencia: migracion 003, semillas idempotentes, restricciones geograficas,
+    adaptador TimescaleDB e integracion real. El agente devolvio `Bogota Centro`
+    y `Corredor Calle 80` desde la tabla `geofences`.
 
 ### 5. Portal web
 
 - [x] Dashboard Next.js con resumen, alertas, SSE y chat.
 - [ ] Reemplazar mapa CSS por MapLibre con OpenStreetMap.
   - Criterio: posiciones reales se renderizan sobre un mapa navegable.
-- [ ] Hidratar estado inicial mediante REST y continuar por SSE.
+- [x] Hidratar estado inicial mediante REST y continuar por SSE.
   - Criterio: al recargar se muestran vehiculos existentes sin esperar eventos.
+  - Evidencia: `GET /api/v1/vehicles/latest` con limite 1-1000, consulta
+    `DISTINCT ON`, mezcla monotónica por `occurredAt` y validacion Chrome con
+    218 vehiculos, filas y marcadores hidratados.
 - [ ] Agregar eventos SSE tipados y reconexion observable.
   - Criterio: telemetria y alertas tienen tipos separados; la UI comunica
     conexion, reconexion y error sin perder el estado existente.
+  - Estado: entidad `FleetAlert` y puerto `FleetAlertPublisher` definidos;
+    reglas, adaptador SSE y consumo web pendientes de aprobacion.
 - [ ] Manejar errores del agente.
   - Criterio: respuestas no exitosas no se interpretan como una respuesta valida.
 - [ ] Agregar pruebas de componentes y hook SSE.

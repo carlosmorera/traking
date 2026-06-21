@@ -59,7 +59,7 @@ func main() {
 	readiness := application.NewReadinessService(2*time.Second, repository, producer)
 
 	mux := http.NewServeMux()
-	httpadapter.RegisterRoutes(mux, commandService, resilientRepository, agent, readiness, hub, logger)
+	httpadapter.RegisterRoutes(mux, commandService, resilientRepository, resilientRepository, agent, readiness, hub, logger)
 
 	server := &http.Server{
 		Addr:              env("HTTP_ADDR", ":8080"),
@@ -101,7 +101,7 @@ func newOperationalAgent(repository *timescaledb.TelemetryRepository, logger *sl
 	apiKey := strings.TrimSpace(os.Getenv("AGENT_LLM_API_KEY"))
 	modelName := strings.TrimSpace(os.Getenv("AGENT_LLM_MODEL"))
 	if apiKey == "" || modelName == "" {
-		return application.NewOperationalAgentWithPlanner(planner, application.NewFleetQueryTool(repository))
+		return application.NewOperationalAgentWithPlanner(planner, application.NewFleetQueryTool(repository, repository))
 	}
 
 	options := []openai.Option{
@@ -115,11 +115,11 @@ func newOperationalAgent(repository *timescaledb.TelemetryRepository, logger *sl
 	model, err := openai.New(options...)
 	if err != nil {
 		logger.Warn("LLM planner disabled", "error", err)
-		return application.NewOperationalAgentWithPlanner(planner, application.NewFleetQueryTool(repository))
+		return application.NewOperationalAgentWithPlanner(planner, application.NewFleetQueryTool(repository, repository))
 	}
 	planner = application.NewFallbackPlanner(agentadapter.NewOpenAIPlanner(model), deterministic)
 	logger.Info("LLM planner enabled", "model", modelName)
-	return application.NewOperationalAgentWithPlanner(planner, application.NewFleetQueryTool(repository))
+	return application.NewOperationalAgentWithPlanner(planner, application.NewFleetQueryTool(repository, repository))
 }
 
 func env(key, fallback string) string {
