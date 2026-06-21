@@ -83,8 +83,14 @@ type TelemetryProcessor struct {
 	publisher          ports.TelemetryPublisher
 	historyRepository  ports.TelemetryHistoryRepository
 	analyticsPublisher ports.TelemetryAnalyticsPublisher
+	alertPublisher     ports.FleetAlertPublisher
 	logger             *slog.Logger
 	now                func() time.Time
+}
+
+func (service *TelemetryProcessor) WithAlerts(publisher ports.FleetAlertPublisher) *TelemetryProcessor {
+	service.alertPublisher = publisher
+	return service
 }
 
 func NewTelemetryProcessor(
@@ -149,6 +155,17 @@ func (service *TelemetryProcessor) Process(ctx context.Context, point domain.Tel
 		event := domain.BuildTelemetryAnalytics(point, previous)
 		if err := service.analyticsPublisher.PublishAnalytics(ctx, event); err != nil {
 			service.logger.Warn("telemetry analytics publish failed", "event_id", point.EventID, "error", err)
+		}
+	}
+	if service.alertPublisher != nil {
+		for _, alert := range domain.BuildFleetAlerts(point) {
+			if err := service.alertPublisher.PublishAlert(ctx, alert); err != nil {
+				service.logger.Warn("fleet alert publish failed",
+					"alert_id", alert.ID,
+					"vehicle_id", point.VehicleID,
+					"error", err,
+				)
+			}
 		}
 	}
 	return true, nil

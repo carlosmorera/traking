@@ -63,6 +63,15 @@ type fakeAnalyticsPublisher struct {
 	events []domain.TelemetryAnalyticsEvent
 }
 
+type fakeAlertPublisher struct {
+	alerts []domain.FleetAlert
+}
+
+func (publisher *fakeAlertPublisher) PublishAlert(_ context.Context, alert domain.FleetAlert) error {
+	publisher.alerts = append(publisher.alerts, alert)
+	return nil
+}
+
 func (publisher *fakeAnalyticsPublisher) PublishAnalytics(_ context.Context, event domain.TelemetryAnalyticsEvent) error {
 	publisher.events = append(publisher.events, event)
 	return nil
@@ -187,6 +196,43 @@ func TestTelemetryProcessorDoesNotPublishAnalyticsForDuplicate(t *testing.T) {
 	}
 	if inserted || len(analytics.events) != 0 {
 		t.Fatalf("expected duplicate without analytics, inserted=%v events=%d", inserted, len(analytics.events))
+	}
+}
+
+func TestTelemetryProcessorPublishesTypedAlertsAfterInsert(t *testing.T) {
+	point := validTelemetry()
+	point.SpeedKPH = 95
+	point.IgnitionOn = false
+	alerts := &fakeAlertPublisher{}
+	processor := NewTelemetryProcessor(
+		&fakeIdempotentRepository{inserted: true},
+		&fakeRealtimePublisher{},
+		slog.New(slog.NewTextHandler(io.Discard, nil)),
+	).WithAlerts(alerts)
+
+	inserted, err := processor.Process(context.Background(), point)
+	if err != nil {
+		t.Fatalf("Process returned error: %v", err)
+	}
+	if !inserted || len(alerts.alerts) != 2 {
+		t.Fatalf("expected two alerts, inserted=%v alerts=%d", inserted, len(alerts.alerts))
+	}
+}
+
+func TestTelemetryProcessorDoesNotPublishAlertsForDuplicate(t *testing.T) {
+	alerts := &fakeAlertPublisher{}
+	processor := NewTelemetryProcessor(
+		&fakeIdempotentRepository{inserted: false},
+		&fakeRealtimePublisher{},
+		slog.New(slog.NewTextHandler(io.Discard, nil)),
+	).WithAlerts(alerts)
+
+	inserted, err := processor.Process(context.Background(), validTelemetry())
+	if err != nil {
+		t.Fatalf("Process returned error: %v", err)
+	}
+	if inserted || len(alerts.alerts) != 0 {
+		t.Fatalf("expected no duplicate alerts, inserted=%v alerts=%d", inserted, len(alerts.alerts))
 	}
 }
 

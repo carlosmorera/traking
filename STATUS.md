@@ -183,11 +183,12 @@ documentados.
   - Evidencia: `GET /api/v1/vehicles/latest` con limite 1-1000, consulta
     `DISTINCT ON`, mezcla monotónica por `occurredAt` y validacion Chrome con
     218 vehiculos, filas y marcadores hidratados.
-- [ ] Agregar eventos SSE tipados y reconexion observable.
+- [x] Agregar eventos SSE tipados y reconexion observable.
   - Criterio: telemetria y alertas tienen tipos separados; la UI comunica
     conexion, reconexion y error sin perder el estado existente.
-  - Estado: entidad `FleetAlert` y puerto `FleetAlertPublisher` definidos;
-    reglas, adaptador SSE y consumo web pendientes de aprobacion.
+  - Evidencia: reglas `speeding`/`ignition_off`, eventos `telemetry` y `alert`,
+    keepalive, IDs idempotentes y validacion Chrome `open -> reconnecting ->
+    open` conservando 220 filas y 2 alertas.
 - [ ] Manejar errores del agente.
   - Criterio: respuestas no exitosas no se interpretan como una respuesta valida.
 - [ ] Agregar pruebas de componentes y hook SSE.

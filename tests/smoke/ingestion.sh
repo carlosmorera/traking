@@ -50,7 +50,7 @@ for _ in 1 2; do
 done
 
 for _ in $(seq 1 100); do
-  if grep -q "id: ${vehicle_id}:" "$stream_output"; then
+  if grep -q "id: telemetry:${event_id}" "$stream_output"; then
     break
   fi
   sleep 0.1
@@ -59,7 +59,7 @@ kill "$stream_pid" 2>/dev/null || true
 wait "$stream_pid" 2>/dev/null || true
 stream_pid=""
 
-sse_count="$(grep -c "id: ${vehicle_id}:" "$stream_output" || true)"
+sse_count="$(grep -c "id: telemetry:${event_id}" "$stream_output" || true)"
 if [[ "$sse_count" != "1" ]]; then
   echo "expected one SSE event, got ${sse_count}" >&2
   exit 1

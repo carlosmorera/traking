@@ -93,6 +93,11 @@ El portal abre SSE y solicita el snapshot inicial en paralelo. La mezcla compara
 `occurredAt`, por lo que una respuesta REST tardía o telemetría fuera de orden
 no reemplaza una posición más reciente.
 
+El stream emite eventos separados `telemetry` y `alert`. Actualmente se generan
+alertas críticas por velocidad mayor a 90 km/h y advertencias por ignición
+apagada. EventSource reconecta automáticamente; la UI muestra `reconnecting` y
+conserva el snapshot y las alertas recibidas durante la interrupción.
+
 ## Agente operativo
 
 El agente separa planificación y ejecución mediante `AgentPlanner` y

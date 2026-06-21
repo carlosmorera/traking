@@ -54,7 +54,8 @@ func main() {
 	}()
 	commandService := application.NewTelemetryCommandService(producer)
 	processor := application.NewTelemetryProcessor(resilientRepository, hub, logger).
-		WithAnalytics(resilientRepository, producer)
+		WithAnalytics(resilientRepository, producer).
+		WithAlerts(hub)
 	agent := newOperationalAgent(repository, logger)
 	readiness := application.NewReadinessService(2*time.Second, repository, producer)
 
@@ -88,6 +89,7 @@ func main() {
 	}()
 
 	<-ctx.Done()
+	hub.Close()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := server.Shutdown(shutdownCtx); err != nil {

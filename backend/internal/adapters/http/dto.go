@@ -28,6 +28,16 @@ type fleetSnapshotResponse struct {
 	Vehicles []telemetryResponse `json:"vehicles"`
 }
 
+type fleetAlertResponse struct {
+	ID          string    `json:"id"`
+	Type        string    `json:"type"`
+	Severity    string    `json:"severity"`
+	VehicleID   string    `json:"vehicleId"`
+	OccurredAt  time.Time `json:"occurredAt"`
+	Message     string    `json:"message"`
+	TelemetryID string    `json:"telemetryId"`
+}
+
 type telemetryBulkResult struct {
 	EventID       string `json:"eventId,omitempty"`
 	SchemaVersion int    `json:"schemaVersion,omitempty"`
@@ -98,5 +108,17 @@ func telemetryFromDomain(point domain.TelemetryPoint) telemetryResponse {
 		Source:         point.Source,
 		ReceivedAt:     point.ReceivedAt,
 		Metadata:       point.Metadata,
+	}
+}
+
+func alertFromDomain(alert domain.FleetAlert) fleetAlertResponse {
+	return fleetAlertResponse{
+		ID:          alert.ID,
+		Type:        string(alert.Type),
+		Severity:    string(alert.Severity),
+		VehicleID:   alert.VehicleID,
+		OccurredAt:  alert.OccurredAt,
+		Message:     alert.Message,
+		TelemetryID: alert.TelemetryID,
 	}
 }

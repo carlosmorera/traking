@@ -25,7 +25,7 @@ export default function Page() {
       <div className="ops-grid">
         <FleetMap vehicles={telemetry.vehicles} />
         <div className="side-stack">
-          <AlertsPanel vehicles={telemetry.vehicles} />
+          <AlertsPanel alerts={telemetry.alerts} />
           <AgentChat apiURL={apiURL} />
         </div>
       </div>

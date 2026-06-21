@@ -18,7 +18,17 @@ export type FleetSnapshot = {
   vehicles: TelemetryPoint[];
 };
 
-export type StreamState = "connecting" | "open" | "closed" | "error";
+export type StreamState = "connecting" | "open" | "reconnecting" | "closed" | "error";
+
+export type FleetAlert = {
+  id: string;
+  type: "speeding" | "ignition_off";
+  severity: "warning" | "critical";
+  vehicleId: string;
+  occurredAt: string;
+  message: string;
+  telemetryId: string;
+};
 
 export type StoppedVehicle = {
   vehicleId: string;

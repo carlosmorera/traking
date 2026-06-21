@@ -1,6 +1,9 @@
 package domain
 
-import "time"
+import (
+	"fmt"
+	"time"
+)
 
 type AlertType string
 
@@ -24,4 +27,34 @@ type FleetAlert struct {
 	OccurredAt  time.Time
 	Message     string
 	TelemetryID string
+}
+
+// BuildFleetAlerts evaluates rules that are valid from a single persisted
+// telemetry point. Stateful rules such as prolonged stops belong in a separate
+// detector because one zero-speed sample is not sufficient evidence.
+func BuildFleetAlerts(point TelemetryPoint) []FleetAlert {
+	alerts := make([]FleetAlert, 0, 2)
+	if point.SpeedKPH > 90 {
+		alerts = append(alerts, FleetAlert{
+			ID:          fmt.Sprintf("%s:%s", point.EventID, AlertTypeSpeeding),
+			Type:        AlertTypeSpeeding,
+			Severity:    AlertSeverityCritical,
+			VehicleID:   point.VehicleID,
+			OccurredAt:  point.OccurredAt,
+			Message:     fmt.Sprintf("Exceso de velocidad: %.1f km/h", point.SpeedKPH),
+			TelemetryID: point.EventID,
+		})
+	}
+	if !point.IgnitionOn {
+		alerts = append(alerts, FleetAlert{
+			ID:          fmt.Sprintf("%s:%s", point.EventID, AlertTypeIgnitionOff),
+			Type:        AlertTypeIgnitionOff,
+			Severity:    AlertSeverityWarning,
+			VehicleID:   point.VehicleID,
+			OccurredAt:  point.OccurredAt,
+			Message:     "Ignicion apagada",
+			TelemetryID: point.EventID,
+		})
+	}
+	return alerts
 }

@@ -1,22 +1,25 @@
 "use client";
 
 import { useEffect, useMemo, useReducer } from "react";
-import type { FleetSnapshot, StreamState, TelemetryPoint } from "../lib/types";
+import type { FleetAlert, FleetSnapshot, StreamState, TelemetryPoint } from "../lib/types";
 
 type State = {
   status: StreamState;
   points: Record<string, TelemetryPoint>;
+  alerts: Record<string, FleetAlert>;
   lastEventAt?: string;
 };
 
 type Action =
   | { type: "status"; status: StreamState }
   | { type: "telemetry"; point: TelemetryPoint }
+  | { type: "alert"; alert: FleetAlert }
   | { type: "snapshot"; points: TelemetryPoint[] };
 
 const initialState: State = {
   status: "connecting",
-  points: {}
+  points: {},
+  alerts: {}
 };
 
 function reducer(state: State, action: Action): State {
@@ -33,12 +36,28 @@ function reducer(state: State, action: Action): State {
     }
     return { ...state, points };
   }
+  if (action.type === "alert") {
+    const alerts = {
+      ...state.alerts,
+      [action.alert.id]: action.alert
+    };
+    const newest = Object.values(alerts)
+      .sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt))
+      .slice(0, 50);
+    return {
+      ...state,
+      status: "open",
+      alerts: Object.fromEntries(newest.map((alert) => [alert.id, alert])),
+      lastEventAt: new Date().toISOString()
+    };
+  }
   const existing = state.points[action.point.vehicleId];
   if (existing && Date.parse(action.point.occurredAt) <= Date.parse(existing.occurredAt)) {
     return state;
   }
   return {
     status: "open",
+    alerts: state.alerts,
     points: {
       ...state.points,
       [action.point.vehicleId]: action.point
@@ -54,11 +73,19 @@ export function useTelemetryStream(apiURL: string) {
     const controller = new AbortController();
     const stream = new EventSource(`${apiURL}/api/v1/telemetry/stream`);
     stream.onopen = () => dispatch({ type: "status", status: "open" });
-    stream.onerror = () => dispatch({ type: "status", status: "error" });
+    stream.onerror = () => dispatch({ type: "status", status: "reconnecting" });
     stream.addEventListener("telemetry", (event) => {
       try {
         const point = JSON.parse(event.data) as TelemetryPoint;
         dispatch({ type: "telemetry", point });
+      } catch {
+        dispatch({ type: "status", status: "error" });
+      }
+    });
+    stream.addEventListener("alert", (event) => {
+      try {
+        const alert = JSON.parse(event.data) as FleetAlert;
+        dispatch({ type: "alert", alert });
       } catch {
         dispatch({ type: "status", status: "error" });
       }
@@ -89,6 +116,10 @@ export function useTelemetryStream(apiURL: string) {
     () => Object.values(state.points).sort((a, b) => a.vehicleId.localeCompare(b.vehicleId)),
     [state.points]
   );
+  const alerts = useMemo(
+    () => Object.values(state.alerts).sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt)),
+    [state.alerts]
+  );
 
-  return { ...state, vehicles };
+  return { ...state, vehicles, alerts };
 }
