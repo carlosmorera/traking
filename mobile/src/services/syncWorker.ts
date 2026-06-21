@@ -1,7 +1,8 @@
-import NetInfo from "@react-native-community/netinfo";
-import type { Database } from "@nozbe/watermelondb";
-import { pendingTelemetry } from "./telemetryQueue";
-import type { TelemetryQueueItem } from "../db/model/TelemetryQueueItem";
+import type { TelemetryQueuePort } from "../ports/telemetryQueue";
+import type {
+  ConnectivityPort,
+  TelemetryTransportPort
+} from "../ports/telemetryTransport";
 
 type QueueObserver = (pendingCount: number) => void;
 
@@ -9,7 +10,11 @@ export class TelemetrySyncWorker {
   private timer?: ReturnType<typeof setInterval>;
   private running = false;
 
-  constructor(private readonly database: Database, private readonly apiURL: string) {}
+  constructor(
+    private readonly queue: TelemetryQueuePort,
+    private readonly transport: TelemetryTransportPort,
+    private readonly connectivity: ConnectivityPort
+  ) {}
 
   start(observer: QueueObserver) {
     const tick = () => void this.flush(observer);
@@ -24,44 +29,20 @@ export class TelemetrySyncWorker {
     if (this.running) return;
     this.running = true;
     try {
-      const network = await NetInfo.fetch();
-      const items = await pendingTelemetry(this.database, 100);
+      const items = await this.queue.pending(100);
       observer(items.length);
-      if (!network.isConnected || items.length === 0) return;
+      if (items.length === 0 || !await this.connectivity.isOnline()) return;
 
-      const response = await fetch(`${this.apiURL}/api/v1/telemetry/bulk`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ telemetry: items.map(toPayload) })
-      });
-
-      if (response.ok) {
-        await this.database.write(async () => {
-          await Promise.all(items.map((item) => item.destroyPermanently()));
-        });
-        observer(0);
-        return;
+      try {
+        const acknowledgements = await this.transport.publishBatch(items);
+        await this.queue.applyAcknowledgements(acknowledgements);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "telemetry transport failed";
+        await this.queue.recordTransportFailure(items.map((item) => item.eventId), message);
       }
-
-      await this.database.write(async () => {
-        await Promise.all(items.map((item) => item.update((record) => { record.syncAttempts += 1; })));
-      });
+      observer(await this.queue.countPending());
     } finally {
       this.running = false;
     }
   }
-}
-
-function toPayload(item: TelemetryQueueItem) {
-  return {
-    vehicleId: item.vehicleId,
-    occurredAt: item.occurredAt,
-    latitude: item.latitude,
-    longitude: item.longitude,
-    speedKph: item.speedKph,
-    headingDegrees: item.headingDegrees,
-    ignitionOn: item.ignitionOn,
-    source: item.source,
-    metadata: JSON.parse(item.metadata || "{}")
-  };
 }

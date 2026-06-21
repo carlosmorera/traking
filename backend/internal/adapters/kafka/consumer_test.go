@@ -51,3 +51,23 @@ func TestProcessWithRetryDoesNotRetryPermanentFailure(t *testing.T) {
 		t.Fatalf("expected 1 attempt, got %d", processor.calls)
 	}
 }
+
+func TestConsumerHealthReflectsRunState(t *testing.T) {
+	consumer := &TelemetryConsumer{}
+	if err := consumer.Check(context.Background()); err == nil {
+		t.Fatal("expected stopped consumer to be unhealthy")
+	}
+
+	consumer.running.Store(true)
+	if err := consumer.Check(context.Background()); err != nil {
+		t.Fatalf("expected running consumer to be healthy, got %v", err)
+	}
+
+	consumer.running.Store(false)
+	consumer.healthMu.Lock()
+	consumer.lastRunError = errors.New("fetch failed")
+	consumer.healthMu.Unlock()
+	if err := consumer.Check(context.Background()); err == nil || err.Error() != "fetch failed" {
+		t.Fatalf("expected last run error, got %v", err)
+	}
+}

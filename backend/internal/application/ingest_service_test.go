@@ -32,12 +32,23 @@ func (publisher *fakeCommandPublisher) PublishBatch(_ context.Context, points []
 }
 
 type fakeIdempotentRepository struct {
-	inserted bool
-	saved    []domain.TelemetryPoint
+	inserted  bool
+	saved     []domain.TelemetryPoint
+	analytics []domain.TelemetryAnalyticsEvent
 }
 
 func (repository *fakeIdempotentRepository) SaveIfAbsent(_ context.Context, point domain.TelemetryPoint) (bool, error) {
 	repository.saved = append(repository.saved, point)
+	return repository.inserted, nil
+}
+
+func (repository *fakeIdempotentRepository) PersistWithAnalytics(
+	_ context.Context,
+	point domain.TelemetryPoint,
+	analytics domain.TelemetryAnalyticsEvent,
+) (bool, error) {
+	repository.saved = append(repository.saved, point)
+	repository.analytics = append(repository.analytics, analytics)
 	return repository.inserted, nil
 }
 
@@ -59,21 +70,12 @@ func (repository *fakeHistoryRepository) PreviousByVehicle(context.Context, stri
 	return repository.point, repository.err
 }
 
-type fakeAnalyticsPublisher struct {
-	events []domain.TelemetryAnalyticsEvent
-}
-
 type fakeAlertPublisher struct {
 	alerts []domain.FleetAlert
 }
 
 func (publisher *fakeAlertPublisher) PublishAlert(_ context.Context, alert domain.FleetAlert) error {
 	publisher.alerts = append(publisher.alerts, alert)
-	return nil
-}
-
-func (publisher *fakeAnalyticsPublisher) PublishAnalytics(_ context.Context, event domain.TelemetryAnalyticsEvent) error {
-	publisher.events = append(publisher.events, event)
 	return nil
 }
 
@@ -162,40 +164,38 @@ func TestTelemetryProcessorPublishesEnrichedAnalyticsAfterInsert(t *testing.T) {
 	previous.OccurredAt = current.OccurredAt.Add(-30 * time.Second)
 	repository := &fakeIdempotentRepository{inserted: true}
 	realtime := &fakeRealtimePublisher{}
-	analytics := &fakeAnalyticsPublisher{}
 	processor := NewTelemetryProcessor(
 		repository,
 		realtime,
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
-	).WithAnalytics(&fakeHistoryRepository{point: previous}, analytics)
+	).WithAnalytics(&fakeHistoryRepository{point: previous})
 
 	inserted, err := processor.Process(context.Background(), current)
 	if err != nil {
 		t.Fatalf("Process returned error: %v", err)
 	}
-	if !inserted || len(analytics.events) != 1 {
-		t.Fatalf("expected one analytics event, inserted=%v events=%d", inserted, len(analytics.events))
+	if !inserted || len(repository.analytics) != 1 {
+		t.Fatalf("expected one analytics event, inserted=%v events=%d", inserted, len(repository.analytics))
 	}
-	if analytics.events[0].StoppedSeconds != 30 {
-		t.Fatalf("expected 30 stopped seconds, got %f", analytics.events[0].StoppedSeconds)
+	if repository.analytics[0].StoppedSeconds != 30 {
+		t.Fatalf("expected 30 stopped seconds, got %f", repository.analytics[0].StoppedSeconds)
 	}
 }
 
 func TestTelemetryProcessorDoesNotPublishAnalyticsForDuplicate(t *testing.T) {
 	repository := &fakeIdempotentRepository{inserted: false}
-	analytics := &fakeAnalyticsPublisher{}
 	processor := NewTelemetryProcessor(
 		repository,
 		&fakeRealtimePublisher{},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
-	).WithAnalytics(&fakeHistoryRepository{err: domain.ErrTelemetryNotFound}, analytics)
+	).WithAnalytics(&fakeHistoryRepository{err: domain.ErrTelemetryNotFound})
 
 	inserted, err := processor.Process(context.Background(), validTelemetry())
 	if err != nil {
 		t.Fatalf("Process returned error: %v", err)
 	}
-	if inserted || len(analytics.events) != 0 {
-		t.Fatalf("expected duplicate without analytics, inserted=%v events=%d", inserted, len(analytics.events))
+	if inserted || len(repository.analytics) != 1 {
+		t.Fatalf("expected duplicate persistence attempt with one durable analytics payload, inserted=%v events=%d", inserted, len(repository.analytics))
 	}
 }
 

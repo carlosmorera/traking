@@ -2,11 +2,25 @@ import { useEffect, useState } from "react";
 import { Pressable, SafeAreaView, StyleSheet, Text, View } from "react-native";
 import * as Location from "expo-location";
 import { database } from "./src/db/database";
-import { enqueueTelemetry } from "./src/services/telemetryQueue";
 import { TelemetrySyncWorker } from "./src/services/syncWorker";
+import {
+  StableEventIdGenerator,
+  WatermelonDeviceIdentity
+} from "./src/adapters/deviceIdentity";
+import { WatermelonTelemetryQueue } from "./src/adapters/telemetryQueue";
+import {
+  FetchTelemetryTransport,
+  NetInfoConnectivity
+} from "./src/adapters/telemetryTransport";
 
 const apiURL = process.env.EXPO_PUBLIC_TELEMETRY_API_URL ?? "http://localhost:8080";
-const worker = new TelemetrySyncWorker(database, apiURL);
+const identity = new WatermelonDeviceIdentity(database);
+const queue = new WatermelonTelemetryQueue(database, identity, new StableEventIdGenerator());
+const worker = new TelemetrySyncWorker(
+  queue,
+  new FetchTelemetryTransport(apiURL),
+  new NetInfoConnectivity()
+);
 
 export default function App() {
   const [status, setStatus] = useState("Inicializando");
@@ -25,7 +39,7 @@ export default function App() {
       return;
     }
     const current = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-    await enqueueTelemetry(database, {
+    await queue.enqueue({
       vehicleId: "driver-device",
       occurredAt: new Date(current.timestamp).toISOString(),
       latitude: current.coords.latitude,

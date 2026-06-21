@@ -14,8 +14,10 @@ type TelemetryRepository struct {
 	inner interface {
 		ports.TelemetryRepository
 		ports.IdempotentTelemetryRepository
+		ports.TelemetryProcessingRepository
 		ports.TelemetryHistoryRepository
 		ports.FleetSnapshotRepository
+		ports.TelemetryAnalyticsOutbox
 	}
 	writeBreaker *resilience.CircuitBreaker
 	readBreaker  *resilience.CircuitBreaker
@@ -24,14 +26,60 @@ type TelemetryRepository struct {
 func NewTelemetryRepository(inner interface {
 	ports.TelemetryRepository
 	ports.IdempotentTelemetryRepository
+	ports.TelemetryProcessingRepository
 	ports.TelemetryHistoryRepository
 	ports.FleetSnapshotRepository
+	ports.TelemetryAnalyticsOutbox
 }) *TelemetryRepository {
 	return &TelemetryRepository{
 		inner:        inner,
 		writeBreaker: resilience.NewCircuitBreaker(5, 8*time.Second),
 		readBreaker:  resilience.NewCircuitBreaker(5, 8*time.Second),
 	}
+}
+
+func (repository *TelemetryRepository) PersistWithAnalytics(
+	ctx context.Context,
+	point domain.TelemetryPoint,
+	analytics domain.TelemetryAnalyticsEvent,
+) (bool, error) {
+	var inserted bool
+	err := repository.writeBreaker.Execute(ctx, func(operationCtx context.Context) error {
+		var err error
+		inserted, err = repository.inner.PersistWithAnalytics(operationCtx, point, analytics)
+		return err
+	})
+	return inserted, err
+}
+
+func (repository *TelemetryRepository) PendingAnalytics(
+	ctx context.Context,
+	limit int,
+) ([]domain.TelemetryAnalyticsEvent, error) {
+	var events []domain.TelemetryAnalyticsEvent
+	err := repository.readBreaker.Execute(ctx, func(operationCtx context.Context) error {
+		var err error
+		events, err = repository.inner.PendingAnalytics(operationCtx, limit)
+		return err
+	})
+	return events, err
+}
+
+func (repository *TelemetryRepository) MarkAnalyticsPublished(ctx context.Context, eventID string) error {
+	return repository.writeBreaker.Execute(ctx, func(operationCtx context.Context) error {
+		return repository.inner.MarkAnalyticsPublished(operationCtx, eventID)
+	})
+}
+
+func (repository *TelemetryRepository) RecordAnalyticsFailure(
+	ctx context.Context,
+	eventID string,
+	cause string,
+	retryAt time.Time,
+) error {
+	return repository.writeBreaker.Execute(ctx, func(operationCtx context.Context) error {
+		return repository.inner.RecordAnalyticsFailure(operationCtx, eventID, cause, retryAt)
+	})
 }
 
 func (repository *TelemetryRepository) LatestFleet(ctx context.Context, limit int) ([]domain.TelemetryPoint, error) {

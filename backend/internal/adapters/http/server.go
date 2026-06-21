@@ -188,6 +188,8 @@ func classifyError(err error, fallbackStatus int) apiError {
 		return apiError{Status: http.StatusBadRequest, Code: err.Error()}
 	case errors.Is(err, domain.ErrTelemetryNotFound):
 		return apiError{Status: http.StatusNotFound, Code: "telemetry_not_found"}
+	case errors.Is(err, domain.ErrTelemetryIdentityConflict):
+		return apiError{Status: http.StatusConflict, Code: "telemetry_identity_conflict"}
 	case errors.Is(err, context.DeadlineExceeded):
 		return apiError{Status: http.StatusGatewayTimeout, Code: "dependency_timeout"}
 	case errors.Is(err, context.Canceled):

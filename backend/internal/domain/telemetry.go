@@ -10,15 +10,16 @@ import (
 )
 
 var (
-	ErrInvalidEventID    = errors.New("event id is required")
-	ErrInvalidSchema     = errors.New("unsupported telemetry schema version")
-	ErrInvalidVehicleID  = errors.New("vehicle id is required")
-	ErrInvalidLatitude   = errors.New("latitude must be between -90 and 90")
-	ErrInvalidLongitude  = errors.New("longitude must be between -180 and 180")
-	ErrInvalidSpeed      = errors.New("speed cannot be negative")
-	ErrInvalidHeading    = errors.New("heading must be between 0 and 360")
-	ErrInvalidTimestamp  = errors.New("occurred_at is required")
-	ErrTelemetryNotFound = errors.New("telemetry not found")
+	ErrInvalidEventID            = errors.New("event id is required")
+	ErrInvalidSchema             = errors.New("unsupported telemetry schema version")
+	ErrInvalidVehicleID          = errors.New("vehicle id is required")
+	ErrInvalidLatitude           = errors.New("latitude must be between -90 and 90")
+	ErrInvalidLongitude          = errors.New("longitude must be between -180 and 180")
+	ErrInvalidSpeed              = errors.New("speed cannot be negative")
+	ErrInvalidHeading            = errors.New("heading must be between 0 and 360")
+	ErrInvalidTimestamp          = errors.New("occurred_at is required")
+	ErrTelemetryNotFound         = errors.New("telemetry not found")
+	ErrTelemetryIdentityConflict = errors.New("telemetry_identity_conflict")
 )
 
 const CurrentTelemetrySchemaVersion = 1

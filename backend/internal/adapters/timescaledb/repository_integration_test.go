@@ -51,17 +51,31 @@ func TestRepositorySaveIfAbsentAndLatest(t *testing.T) {
 	t.Cleanup(func() {
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cleanupCancel()
+		_, _ = repository.pool.Exec(cleanupCtx, "DELETE FROM telemetry_analytics_outbox WHERE event_id = $1", point.EventID)
 		_, _ = repository.pool.Exec(cleanupCtx, "DELETE FROM vehicle_telemetry WHERE event_id = $1", point.EventID)
 		_, _ = repository.pool.Exec(cleanupCtx, "DELETE FROM telemetry_event_dedup WHERE event_id = $1", point.EventID)
 	})
 
-	inserted, err := repository.SaveIfAbsent(ctx, point)
+	analytics := domain.BuildTelemetryAnalytics(point, nil)
+	inserted, err := repository.PersistWithAnalytics(ctx, point, analytics)
 	if err != nil || !inserted {
-		t.Fatalf("first SaveIfAbsent inserted=%v err=%v", inserted, err)
+		t.Fatalf("first PersistWithAnalytics inserted=%v err=%v", inserted, err)
 	}
-	inserted, err = repository.SaveIfAbsent(ctx, point)
+	inserted, err = repository.PersistWithAnalytics(ctx, point, analytics)
 	if err != nil || inserted {
-		t.Fatalf("duplicate SaveIfAbsent inserted=%v err=%v", inserted, err)
+		t.Fatalf("duplicate PersistWithAnalytics inserted=%v err=%v", inserted, err)
+	}
+
+	pending, err := repository.PendingAnalytics(ctx, 10)
+	if err != nil || len(pending) != 1 || pending[0].EventID != point.EventID {
+		t.Fatalf("expected durable analytics event, pending=%#v err=%v", pending, err)
+	}
+	if err := repository.MarkAnalyticsPublished(ctx, point.EventID); err != nil {
+		t.Fatalf("MarkAnalyticsPublished: %v", err)
+	}
+	pending, err = repository.PendingAnalytics(ctx, 10)
+	if err != nil || len(pending) != 0 {
+		t.Fatalf("expected published analytics to leave pending queue, pending=%#v err=%v", pending, err)
 	}
 
 	latest, err := repository.LatestByVehicle(ctx, point.VehicleID)
@@ -82,6 +96,7 @@ func TestRepositorySaveIfAbsentAndLatest(t *testing.T) {
 	t.Cleanup(func() {
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cleanupCancel()
+		_, _ = repository.pool.Exec(cleanupCtx, "DELETE FROM telemetry_analytics_outbox WHERE event_id = $1", next.EventID)
 		_, _ = repository.pool.Exec(cleanupCtx, "DELETE FROM vehicle_telemetry WHERE event_id = $1", next.EventID)
 		_, _ = repository.pool.Exec(cleanupCtx, "DELETE FROM telemetry_event_dedup WHERE event_id = $1", next.EventID)
 	})
@@ -109,6 +124,60 @@ func TestRepositorySaveIfAbsentAndLatest(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("expected vehicle %s in snapshot", point.VehicleID)
+	}
+}
+
+func TestRepositoryRollsBackDedupOnBusinessIdentityConflict(t *testing.T) {
+	port := os.Getenv("INTEGRATION_POSTGRES_PORT")
+	if port == "" {
+		port = "55432"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	repository, err := NewTelemetryRepository(ctx, Config{
+		Host: "localhost", Port: port, Database: "fleet_monitoring_test",
+		User: "fleet", Password: "fleet", SSLMode: "disable",
+	})
+	if err != nil {
+		t.Fatalf("connect repository: %v", err)
+	}
+	defer repository.Close()
+
+	suffix := time.Now().UTC().UnixNano()
+	first := domain.TelemetryPoint{
+		EventID: fmt.Sprintf("evt-conflict-a-%d", suffix), SchemaVersion: 1,
+		VehicleID: fmt.Sprintf("veh-conflict-%d", suffix), OccurredAt: time.Now().UTC(),
+		Latitude: 4.62, Longitude: -74.08, SpeedKPH: 10, HeadingDegrees: 0,
+		IgnitionOn: true, Source: "integration", ReceivedAt: time.Now().UTC(),
+		Metadata: map[string]string{},
+	}
+	second := first
+	second.EventID = fmt.Sprintf("evt-conflict-b-%d", suffix)
+	t.Cleanup(func() {
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cleanupCancel()
+		_, _ = repository.pool.Exec(cleanupCtx, "DELETE FROM telemetry_analytics_outbox WHERE event_id IN ($1, $2)", first.EventID, second.EventID)
+		_, _ = repository.pool.Exec(cleanupCtx, "DELETE FROM vehicle_telemetry WHERE vehicle_id = $1", first.VehicleID)
+		_, _ = repository.pool.Exec(cleanupCtx, "DELETE FROM telemetry_event_dedup WHERE event_id IN ($1, $2)", first.EventID, second.EventID)
+	})
+
+	if inserted, err := repository.PersistWithAnalytics(ctx, first, domain.BuildTelemetryAnalytics(first, nil)); err != nil || !inserted {
+		t.Fatalf("persist first inserted=%v err=%v", inserted, err)
+	}
+	if inserted, err := repository.PersistWithAnalytics(ctx, second, domain.BuildTelemetryAnalytics(second, nil)); err != domain.ErrTelemetryIdentityConflict || inserted {
+		t.Fatalf("expected identity conflict, inserted=%v err=%v", inserted, err)
+	}
+
+	var dedupCount int
+	if err := repository.pool.QueryRow(ctx,
+		"SELECT count(*) FROM telemetry_event_dedup WHERE event_id = $1",
+		second.EventID,
+	).Scan(&dedupCount); err != nil {
+		t.Fatalf("query dedup: %v", err)
+	}
+	if dedupCount != 0 {
+		t.Fatalf("expected conflicting event dedup rollback, got %d rows", dedupCount)
 	}
 }
 

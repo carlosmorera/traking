@@ -54,10 +54,16 @@ func main() {
 	}()
 	commandService := application.NewTelemetryCommandService(producer)
 	processor := application.NewTelemetryProcessor(resilientRepository, hub, logger).
-		WithAnalytics(resilientRepository, producer).
+		WithAnalytics(resilientRepository).
 		WithAlerts(hub)
 	agent := newOperationalAgent(repository, logger)
-	readiness := application.NewReadinessService(2*time.Second, repository, producer)
+	consumer := kafka.NewTelemetryConsumer(kafka.ConsumerConfig{
+		Brokers: strings.Split(env("KAFKA_BROKERS", "localhost:9092"), ","),
+		Topic:   env("KAFKA_TELEMETRY_TOPIC", "vehicle.telemetry.v1"),
+		GroupID: env("KAFKA_CONSUMER_GROUP", "telemetry-api"),
+	}, processor, producer, logger)
+	outboxDispatcher := application.NewAnalyticsOutboxDispatcher(resilientRepository, producer, logger)
+	readiness := application.NewReadinessService(2*time.Second, repository, producer, consumer)
 
 	mux := http.NewServeMux()
 	httpadapter.RegisterRoutes(mux, commandService, resilientRepository, resilientRepository, agent, readiness, hub, logger)
@@ -68,15 +74,16 @@ func main() {
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
-	consumer := kafka.NewTelemetryConsumer(kafka.ConsumerConfig{
-		Brokers: strings.Split(env("KAFKA_BROKERS", "localhost:9092"), ","),
-		Topic:   env("KAFKA_TELEMETRY_TOPIC", "vehicle.telemetry.v1"),
-		GroupID: env("KAFKA_CONSUMER_GROUP", "telemetry-api"),
-	}, processor, producer, logger)
-
 	go func() {
 		if err := consumer.Run(ctx); err != nil {
 			logger.Error("kafka consumer stopped", "error", err)
+		}
+	}()
+
+	go func() {
+		if err := outboxDispatcher.Run(ctx); err != nil && err != context.Canceled {
+			logger.Error("analytics outbox dispatcher stopped", "error", err)
+			stop()
 		}
 	}()
 

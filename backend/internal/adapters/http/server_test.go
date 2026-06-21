@@ -78,6 +78,7 @@ func TestClassifyError(t *testing.T) {
 		{name: "unsupported intent", err: application.ErrUnsupportedIntent, status: http.StatusBadRequest, code: application.ErrUnsupportedIntent.Error()},
 		{name: "invalid plan", err: application.ErrInvalidAgentPlan, status: http.StatusBadRequest, code: application.ErrInvalidAgentPlan.Error()},
 		{name: "not found", err: domain.ErrTelemetryNotFound, status: http.StatusNotFound, code: "telemetry_not_found"},
+		{name: "identity conflict", err: domain.ErrTelemetryIdentityConflict, status: http.StatusConflict, code: "telemetry_identity_conflict"},
 		{name: "timeout", err: context.DeadlineExceeded, status: http.StatusGatewayTimeout, code: "dependency_timeout"},
 		{name: "canceled", err: context.Canceled, status: http.StatusRequestTimeout, code: "request_canceled"},
 		{name: "open circuit", err: resilience.ErrCircuitOpen, status: http.StatusServiceUnavailable, code: "dependency_circuit_open"},

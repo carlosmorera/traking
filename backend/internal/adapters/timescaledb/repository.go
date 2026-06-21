@@ -66,6 +66,22 @@ func (repository *TelemetryRepository) Save(ctx context.Context, point domain.Te
 }
 
 func (repository *TelemetryRepository) SaveIfAbsent(ctx context.Context, point domain.TelemetryPoint) (bool, error) {
+	return repository.persist(ctx, point, nil)
+}
+
+func (repository *TelemetryRepository) PersistWithAnalytics(
+	ctx context.Context,
+	point domain.TelemetryPoint,
+	analytics domain.TelemetryAnalyticsEvent,
+) (bool, error) {
+	return repository.persist(ctx, point, &analytics)
+}
+
+func (repository *TelemetryRepository) persist(
+	ctx context.Context,
+	point domain.TelemetryPoint,
+	analytics *domain.TelemetryAnalyticsEvent,
+) (bool, error) {
 	metadata, err := json.Marshal(point.Metadata)
 	if err != nil {
 		return false, err
@@ -111,10 +127,113 @@ func (repository *TelemetryRepository) SaveIfAbsent(ctx context.Context, point d
 	if err != nil {
 		return false, err
 	}
+	if telemetryTag.RowsAffected() == 0 {
+		return false, domain.ErrTelemetryIdentityConflict
+	}
+
+	if analytics != nil {
+		_, err = transaction.Exec(ctx, `
+			INSERT INTO telemetry_analytics_outbox (
+				event_id,
+				schema_version,
+				vehicle_id,
+				driver_id,
+				occurred_at,
+				speed_kph,
+				ignition_on,
+				source,
+				distance_meters,
+				stopped_seconds
+			)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+		`, analytics.EventID, analytics.SchemaVersion, analytics.VehicleID,
+			nullable(analytics.DriverID), analytics.OccurredAt, analytics.SpeedKPH,
+			analytics.IgnitionOn, analytics.Source, analytics.DistanceMeters,
+			analytics.StoppedSeconds)
+		if err != nil {
+			return false, err
+		}
+	}
+
 	if err := transaction.Commit(ctx); err != nil {
 		return false, err
 	}
-	return telemetryTag.RowsAffected() == 1, nil
+	return true, nil
+}
+
+func (repository *TelemetryRepository) PendingAnalytics(
+	ctx context.Context,
+	limit int,
+) ([]domain.TelemetryAnalyticsEvent, error) {
+	rows, err := repository.pool.Query(ctx, `
+		SELECT
+			event_id,
+			schema_version,
+			vehicle_id,
+			COALESCE(driver_id, ''),
+			occurred_at,
+			speed_kph,
+			ignition_on,
+			source,
+			distance_meters,
+			stopped_seconds
+		FROM telemetry_analytics_outbox
+		WHERE published_at IS NULL
+		  AND next_attempt_at <= now()
+		ORDER BY created_at
+		LIMIT $1
+	`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	events := make([]domain.TelemetryAnalyticsEvent, 0, limit)
+	for rows.Next() {
+		var event domain.TelemetryAnalyticsEvent
+		if err := rows.Scan(
+			&event.EventID,
+			&event.SchemaVersion,
+			&event.VehicleID,
+			&event.DriverID,
+			&event.OccurredAt,
+			&event.SpeedKPH,
+			&event.IgnitionOn,
+			&event.Source,
+			&event.DistanceMeters,
+			&event.StoppedSeconds,
+		); err != nil {
+			return nil, err
+		}
+		events = append(events, event)
+	}
+	return events, rows.Err()
+}
+
+func (repository *TelemetryRepository) MarkAnalyticsPublished(ctx context.Context, eventID string) error {
+	_, err := repository.pool.Exec(ctx, `
+		UPDATE telemetry_analytics_outbox
+		SET published_at = now(), last_error = NULL
+		WHERE event_id = $1
+	`, eventID)
+	return err
+}
+
+func (repository *TelemetryRepository) RecordAnalyticsFailure(
+	ctx context.Context,
+	eventID string,
+	cause string,
+	retryAt time.Time,
+) error {
+	_, err := repository.pool.Exec(ctx, `
+		UPDATE telemetry_analytics_outbox
+		SET attempts = attempts + 1,
+		    last_error = $2,
+		    next_attempt_at = $3
+		WHERE event_id = $1
+		  AND published_at IS NULL
+	`, eventID, cause, retryAt)
+	return err
 }
 
 func (repository *TelemetryRepository) LatestByVehicle(ctx context.Context, vehicleID string) (domain.TelemetryPoint, error) {

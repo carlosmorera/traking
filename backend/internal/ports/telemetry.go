@@ -42,6 +42,26 @@ type IdempotentTelemetryRepository interface {
 	SaveIfAbsent(ctx context.Context, point domain.TelemetryPoint) (inserted bool, err error)
 }
 
+// TelemetryProcessingRepository atomically persists telemetry and its
+// corresponding analytics outbox record. Implementations must not leave an
+// event marked as deduplicated when the telemetry row was not stored.
+type TelemetryProcessingRepository interface {
+	PersistWithAnalytics(
+		ctx context.Context,
+		point domain.TelemetryPoint,
+		analytics domain.TelemetryAnalyticsEvent,
+	) (inserted bool, err error)
+}
+
+// TelemetryAnalyticsOutbox exposes durable analytics deliveries. Publication
+// is at-least-once: a crash after Kafka accepts a message but before
+// MarkAnalyticsPublished may cause a replay with the same eventId.
+type TelemetryAnalyticsOutbox interface {
+	PendingAnalytics(ctx context.Context, limit int) ([]domain.TelemetryAnalyticsEvent, error)
+	MarkAnalyticsPublished(ctx context.Context, eventID string) error
+	RecordAnalyticsFailure(ctx context.Context, eventID, cause string, retryAt time.Time) error
+}
+
 // TelemetryHistoryRepository exposes the immediately preceding point needed to
 // derive stateful analytics without leaking SQL into the application layer.
 type TelemetryHistoryRepository interface {

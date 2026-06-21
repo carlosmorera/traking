@@ -18,6 +18,14 @@ func (repository *repositoryStub) SaveIfAbsent(context.Context, domain.Telemetry
 	return repository.saveErr == nil, repository.saveErr
 }
 
+func (repository *repositoryStub) PersistWithAnalytics(
+	context.Context,
+	domain.TelemetryPoint,
+	domain.TelemetryAnalyticsEvent,
+) (bool, error) {
+	return repository.saveErr == nil, repository.saveErr
+}
+
 func (repository *repositoryStub) Save(context.Context, domain.TelemetryPoint) error {
 	return repository.saveErr
 }
@@ -32,6 +40,18 @@ func (repository *repositoryStub) PreviousByVehicle(context.Context, string, tim
 
 func (repository *repositoryStub) LatestFleet(context.Context, int) ([]domain.TelemetryPoint, error) {
 	return nil, repository.latestErr
+}
+
+func (repository *repositoryStub) PendingAnalytics(context.Context, int) ([]domain.TelemetryAnalyticsEvent, error) {
+	return nil, repository.latestErr
+}
+
+func (repository *repositoryStub) MarkAnalyticsPublished(context.Context, string) error {
+	return repository.saveErr
+}
+
+func (repository *repositoryStub) RecordAnalyticsFailure(context.Context, string, string, time.Time) error {
+	return repository.saveErr
 }
 
 func TestTelemetryRepositoryUsesIndependentReadAndWriteBreakers(t *testing.T) {

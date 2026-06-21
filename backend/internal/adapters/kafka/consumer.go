@@ -6,6 +6,8 @@ import (
 	"errors"
 	"log/slog"
 	"math/rand/v2"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/carlos/fleet-monitoring/backend/internal/domain"
@@ -24,6 +26,9 @@ type TelemetryConsumer struct {
 	processor           ports.TelemetryProcessUseCase
 	deadLetterPublisher ports.DeadLetterPublisher
 	logger              *slog.Logger
+	running             atomic.Bool
+	healthMu            sync.RWMutex
+	lastRunError        error
 }
 
 func NewTelemetryConsumer(
@@ -47,10 +52,36 @@ func NewTelemetryConsumer(
 	}
 }
 
+func (consumer *TelemetryConsumer) Name() string {
+	return "kafka_consumer"
+}
+
+func (consumer *TelemetryConsumer) Check(context.Context) error {
+	if consumer.running.Load() {
+		return nil
+	}
+	consumer.healthMu.RLock()
+	defer consumer.healthMu.RUnlock()
+	if consumer.lastRunError != nil {
+		return consumer.lastRunError
+	}
+	return errors.New("kafka consumer is not running")
+}
+
 // Run consumes telemetry asynchronously from Kafka and commits offsets only after
 // the application use case has accepted the event, preserving at-least-once
 // delivery when TimescaleDB or downstream processing is temporarily saturated.
-func (consumer *TelemetryConsumer) Run(ctx context.Context) error {
+func (consumer *TelemetryConsumer) Run(ctx context.Context) (runErr error) {
+	consumer.running.Store(true)
+	consumer.healthMu.Lock()
+	consumer.lastRunError = nil
+	consumer.healthMu.Unlock()
+	defer func() {
+		consumer.running.Store(false)
+		consumer.healthMu.Lock()
+		consumer.lastRunError = runErr
+		consumer.healthMu.Unlock()
+	}()
 	defer consumer.reader.Close()
 	for {
 		message, err := consumer.reader.FetchMessage(ctx)
@@ -131,5 +162,6 @@ func isPermanent(err error) bool {
 		errors.Is(err, domain.ErrInvalidLongitude) ||
 		errors.Is(err, domain.ErrInvalidSpeed) ||
 		errors.Is(err, domain.ErrInvalidHeading) ||
-		errors.Is(err, domain.ErrInvalidTimestamp)
+		errors.Is(err, domain.ErrInvalidTimestamp) ||
+		errors.Is(err, domain.ErrTelemetryIdentityConflict)
 }

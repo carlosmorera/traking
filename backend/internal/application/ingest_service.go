@@ -79,13 +79,12 @@ func (service *TelemetryCommandService) prepare(point domain.TelemetryPoint) dom
 }
 
 type TelemetryProcessor struct {
-	repository         ports.IdempotentTelemetryRepository
-	publisher          ports.TelemetryPublisher
-	historyRepository  ports.TelemetryHistoryRepository
-	analyticsPublisher ports.TelemetryAnalyticsPublisher
-	alertPublisher     ports.FleetAlertPublisher
-	logger             *slog.Logger
-	now                func() time.Time
+	repository        ports.TelemetryProcessingRepository
+	publisher         ports.TelemetryPublisher
+	historyRepository ports.TelemetryHistoryRepository
+	alertPublisher    ports.FleetAlertPublisher
+	logger            *slog.Logger
+	now               func() time.Time
 }
 
 func (service *TelemetryProcessor) WithAlerts(publisher ports.FleetAlertPublisher) *TelemetryProcessor {
@@ -94,7 +93,7 @@ func (service *TelemetryProcessor) WithAlerts(publisher ports.FleetAlertPublishe
 }
 
 func NewTelemetryProcessor(
-	repository ports.IdempotentTelemetryRepository,
+	repository ports.TelemetryProcessingRepository,
 	publisher ports.TelemetryPublisher,
 	logger *slog.Logger,
 ) *TelemetryProcessor {
@@ -108,10 +107,8 @@ func NewTelemetryProcessor(
 
 func (service *TelemetryProcessor) WithAnalytics(
 	historyRepository ports.TelemetryHistoryRepository,
-	analyticsPublisher ports.TelemetryAnalyticsPublisher,
 ) *TelemetryProcessor {
 	service.historyRepository = historyRepository
-	service.analyticsPublisher = analyticsPublisher
 	return service
 }
 
@@ -144,18 +141,13 @@ func (service *TelemetryProcessor) Process(ctx context.Context, point domain.Tel
 		}
 	}
 
-	inserted, err := service.repository.SaveIfAbsent(ctx, point)
+	analytics := domain.BuildTelemetryAnalytics(point, previous)
+	inserted, err := service.repository.PersistWithAnalytics(ctx, point, analytics)
 	if err != nil || !inserted {
 		return inserted, err
 	}
 	if err := service.publisher.Publish(ctx, point); err != nil {
 		service.logger.Warn("telemetry SSE publish failed", "event_id", point.EventID, "error", err)
-	}
-	if service.analyticsPublisher != nil {
-		event := domain.BuildTelemetryAnalytics(point, previous)
-		if err := service.analyticsPublisher.PublishAnalytics(ctx, event); err != nil {
-			service.logger.Warn("telemetry analytics publish failed", "event_id", point.EventID, "error", err)
-		}
 	}
 	if service.alertPublisher != nil {
 		for _, alert := range domain.BuildFleetAlerts(point) {

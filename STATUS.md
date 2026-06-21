@@ -13,9 +13,10 @@ Ultima actualizacion: 2026-06-21
 
 El proyecto es un MVP funcional con backend, portal web, persistencia de series de
 tiempo, Kafka, Druid y aplicacion movil offline-first. El flujo critico P0 ya usa
-Kafka como frontera asincrona, persiste con idempotencia y cuenta con un smoke
-test reproducible. Druid, mobile en segundo plano, endurecimiento de resiliencia
-y entregables aun impiden considerar terminada la prueba tecnica.
+Kafka como frontera asincrona, persiste con idempotencia atomica, conserva la
+analitica en un outbox transaccional y cuenta con un smoke test reproducible.
+Mobile en segundo plano, dependencias vulnerables, infraestructura y entregables
+aun impiden considerar terminada la prueba tecnica.
 
 Objetivo de cierre: prueba tecnica solida, reproducible localmente, con LLM
 opcional, infraestructura AWS validable sin `terraform apply` y entregables
@@ -25,12 +26,12 @@ documentados.
 
 - [x] `cd backend && go test ./...`
 - [x] `cd backend && go test -race -cover ./...`
-  - Dominio: 76.0%.
-  - Aplicacion: 86.1%.
-  - Adaptador Kafka: 15.8%.
-  - Adaptador resiliente: 78.9%.
+  - Dominio: 84.3%.
+  - Aplicacion: 81.2%.
+  - Adaptador Kafka: 18.4%.
+  - Adaptador resiliente: 29.4%.
   - Circuit breaker: 95.5%.
-  - HTTP: 15.0%.
+  - HTTP: 62.7%.
   - TimescaleDB: 0.0%.
 - [x] `cd frontend && npm run build`
 - [x] `cd frontend && npm test`
@@ -48,7 +49,7 @@ documentados.
 - [x] Druid inicia con el perfil `analytics`; los seis servicios permanecieron
   estables y el supervisor analitico proceso el tópico con lag 0.
 - [x] k6 se ejecuta mediante una imagen Docker fijada por digest.
-- [!] El directorio no es un repositorio Git; no existe historial de commits.
+- [x] Repositorio Git inicializado con remoto `origin` e historial de commits.
 - [!] Auditoria npm:
   - Frontend: 2 vulnerabilidades moderadas.
   - Mobile: 35 vulnerabilidades, 12 altas.
@@ -78,6 +79,14 @@ documentados.
     siga aceptando mensajes en Kafka.
 - [x] Agregar idempotencia por `eventId`.
   - Criterio: reenviar el mismo evento produce una sola fila y no duplica SSE.
+  - Evidencia: una colision entre un nuevo `eventId` y la clave de negocio
+    `vehicleId + occurredAt` revierte tambien el registro de deduplicacion y
+    se clasifica como error permanente `telemetry_identity_conflict`.
+- [x] Agregar outbox transaccional para analitica.
+  - Criterio: persistencia y evento analitico se confirman en la misma
+    transaccion; una indisponibilidad de Kafka no pierde el evento analitico.
+  - Evidencia: migracion 004, dispatcher con reintentos y pruebas unitarias/de
+    integracion sobre pendientes y confirmacion de publicacion.
 - [x] Agregar DLQ para eventos no procesables.
   - Criterio: JSON invalido o eventos que agotan reintentos llegan a
     `vehicle.telemetry.dlq.v1` con causa y metadatos de origen.
@@ -104,6 +113,11 @@ documentados.
     servicios externos.
   - Evidencia: `200 ready` con ambas dependencias sanas; instancia temporal con
     Kafka inaccesible mantuvo `200 live` y devolvio `503 not_ready`.
+- [x] Incluir la salud del consumidor Kafka en readiness.
+  - Criterio: una terminacion inesperada del loop consumidor cambia readiness a
+    `not_ready`, aunque productor Kafka y TimescaleDB sigan disponibles.
+  - Evidencia: `kafka_consumer` implementa `DependencyHealthChecker` y conserva
+    el ultimo error de ejecucion.
 - [x] Clasificar errores HTTP.
   - Criterio: validacion, indisponibilidad, timeout y conflicto tienen codigos
     estables y status HTTP coherentes.
@@ -115,7 +129,7 @@ documentados.
 - [x] Pruebas unitarias de ingesta, retry, circuit breaker y handlers.
   - Criterio: las rutas criticas tienen pruebas de exito, duplicado, timeout y
     dependencia no disponible.
-  - Evidencia: handlers 30.1%, aplicacion 86.1%, adaptador resiliente 78.9% y
+  - Evidencia: handlers 62.7%, aplicacion 81.2%, adaptador resiliente 29.4% y
     circuit breaker 95.5%.
 - [x] Integracion con Kafka y TimescaleDB.
   - Criterio: pruebas reproducibles levantan dependencias aisladas y limpian sus
@@ -212,14 +226,18 @@ documentados.
 - [ ] Actualizar Expo/React Native y dependencias vulnerables.
   - Criterio: prebuild, typecheck y auditoria no reportan vulnerabilidades altas
     corregibles.
-- [ ] Agregar identidad persistente de dispositivo y `eventId`.
+- [x] Agregar identidad persistente de dispositivo y `eventId`.
   - Criterio: reintentos conservan el mismo identificador de evento.
+  - Evidencia: identidad de instalacion persistida en WatermelonDB, migracion de
+    cola legacy y `eventId` almacenado antes del primer intento de red.
 - [ ] Implementar captura y sincronizacion en segundo plano.
   - Criterio: la cola continua capturando/sincronizando bajo las restricciones
     documentadas de Android/iOS.
-- [ ] Soportar acknowledgements parciales.
+- [x] Soportar acknowledgements parciales.
   - Criterio: solo se eliminan registros confirmados; rechazados conservan causa
     e intentos.
+  - Evidencia: adaptadores de cola/transporte aplican resultados por `eventId`;
+    aceptados se eliminan y rechazados conservan `lastError` y `syncAttempts`.
 - [ ] Validar modo avion, reinicio y reconexion en emulador/dispositivo.
 - [ ] Generar artefacto Android mediante CI/Fastlane.
 
@@ -240,8 +258,8 @@ documentados.
 
 ### 9. Documentacion y entregables
 
-- [ ] Inicializar repositorio Git.
-- [ ] Crear historial de commits estructurado durante la implementacion.
+- [x] Inicializar repositorio Git.
+- [x] Crear historial de commits estructurado durante la implementacion.
 - [ ] Completar README con arquitectura, contratos, ejecucion y limitaciones.
 - [ ] Ampliar auditoria de IA con evidencia de decisiones.
 - [ ] Agregar `make demo` y smoke test reproducible.
@@ -269,6 +287,6 @@ documentados.
   continua; la estrategia final debe documentar diferencias por plataforma.
 - La actualizacion mayor de Expo puede requerir sustituir WatermelonDB por
   `expo-sqlite` si el adaptador nativo no es compatible.
-- La publicación analítica ocurre después de persistir y usa los reintentos del
-  productor Kafka, pero todavía no existe outbox transaccional. Una caída
-  prolongada de Kafka podría requerir reprocesar eventos desde TimescaleDB.
+- El outbox analitico entrega al menos una vez. Una caida entre la confirmacion
+  de Kafka y el marcado `published_at` puede republicar el mismo `eventId`;
+  Druid debe tratar esa identidad como clave de reconciliacion.
