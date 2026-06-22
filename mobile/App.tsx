@@ -1,33 +1,23 @@
 import { useEffect, useState } from "react";
 import { Pressable, SafeAreaView, StyleSheet, Text, View } from "react-native";
 import * as Location from "expo-location";
-import { database } from "./src/db/database";
-import { TelemetrySyncWorker } from "./src/services/syncWorker";
 import {
-  StableEventIdGenerator,
-  WatermelonDeviceIdentity
-} from "./src/adapters/deviceIdentity";
-import { WatermelonTelemetryQueue } from "./src/adapters/telemetryQueue";
-import {
-  FetchTelemetryTransport,
-  NetInfoConnectivity
-} from "./src/adapters/telemetryTransport";
-
-const apiURL = process.env.EXPO_PUBLIC_TELEMETRY_API_URL ?? "http://localhost:8080";
-const identity = new WatermelonDeviceIdentity(database);
-const queue = new WatermelonTelemetryQueue(database, identity, new StableEventIdGenerator());
-const worker = new TelemetrySyncWorker(
-  queue,
-  new FetchTelemetryTransport(apiURL),
-  new NetInfoConnectivity()
-);
+  backgroundTelemetry,
+  telemetryQueue,
+  telemetrySyncWorker,
+  vehicleId
+} from "./src/runtime";
 
 export default function App() {
   const [status, setStatus] = useState("Inicializando");
   const [queued, setQueued] = useState(0);
+  const [backgroundEnabled, setBackgroundEnabled] = useState(false);
 
   useEffect(() => {
-    const unsubscribe = worker.start((count) => setQueued(count));
+    const unsubscribe = telemetrySyncWorker.start((count) => setQueued(count));
+    void backgroundTelemetry.status().then((current) => {
+      setBackgroundEnabled(current.captureEnabled);
+    });
     return unsubscribe;
   }, []);
 
@@ -39,8 +29,8 @@ export default function App() {
       return;
     }
     const current = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-    await queue.enqueue({
-      vehicleId: "driver-device",
+    await telemetryQueue.enqueue({
+      vehicleId,
       occurredAt: new Date(current.timestamp).toISOString(),
       latitude: current.coords.latitude,
       longitude: current.coords.longitude,
@@ -51,6 +41,21 @@ export default function App() {
       metadata: { accuracyMeters: String(current.coords.accuracy ?? "") }
     });
     setStatus("Punto guardado localmente");
+  }
+
+  async function toggleBackgroundCapture() {
+    setStatus(backgroundEnabled ? "Deteniendo captura en segundo plano" : "Solicitando permisos");
+    try {
+      const next = backgroundEnabled
+        ? await backgroundTelemetry.disable()
+        : await backgroundTelemetry.enable();
+      setBackgroundEnabled(next.captureEnabled);
+      setStatus(next.captureEnabled
+        ? "Captura en segundo plano activa"
+        : "Captura en segundo plano detenida");
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "No fue posible cambiar la captura");
+    }
   }
 
   return (
@@ -68,6 +73,14 @@ export default function App() {
       <Pressable style={styles.button} onPress={capturePoint}>
         <Text style={styles.buttonText}>Guardar coordenada</Text>
       </Pressable>
+      <Pressable
+        style={[styles.button, backgroundEnabled && styles.stopButton]}
+        onPress={toggleBackgroundCapture}
+      >
+        <Text style={styles.buttonText}>
+          {backgroundEnabled ? "Detener captura continua" : "Activar captura continua"}
+        </Text>
+      </Pressable>
     </SafeAreaView>
   );
 }
@@ -81,5 +94,6 @@ const styles = StyleSheet.create({
   label: { color: "#66737d", fontSize: 13 },
   value: { color: "#182026", fontSize: 22, fontWeight: "700" },
   button: { minHeight: 52, borderRadius: 8, backgroundColor: "#2563eb", alignItems: "center", justifyContent: "center" },
+  stopButton: { backgroundColor: "#b91c1c" },
   buttonText: { color: "#ffffff", fontWeight: "800" }
 });

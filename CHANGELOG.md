@@ -4,6 +4,11 @@
 
 ### Changed
 
+- 2026-06-21: se inició la validación física en un Mi A2 Lite Android 10/API 29.
+  Se verificaron compilación release, instalación, permisos background, registro
+  persistente de TaskManager, foreground service y notificación Android. La
+  repetición end-to-end queda pendiente de reinstalar el APK con las
+  correcciones detectadas.
 - 2026-06-21: se actualizó `mobile/package.json` y `mobile/package-lock.json`
   incrementalmente desde Expo SDK 51 hasta Expo SDK 56, junto con React Native
   0.85, React 19.2, WatermelonDB 0.28, NetInfo 12 y Expo Location 56. La
@@ -13,6 +18,15 @@
 
 ### Fixed
 
+- 2026-06-21: la validación física en Android 10 detectó que Expo TaskManager
+  programaba un job persistente sin `RECEIVE_BOOT_COMPLETED`. Se agregó el
+  permiso en `mobile/app.json` para evitar el crash del proceso al entregar la
+  primera ubicación background.
+- 2026-06-21: se agregó `mobile/babel.config.js` con decoradores legacy y
+  transformaciones coherentes para propiedades y métodos privados en modo
+  `loose`; la validación debug había revelado que la tarea headless no podía
+  inicializar los modelos WatermelonDB y que React Native requería transformar
+  también sus campos privados.
 - 2026-06-21: se corrigió la atomicidad de idempotencia en
   `backend/internal/adapters/timescaledb/repository.go`; las colisiones entre
   `eventId` y `vehicleId + occurredAt` ahora revierten la deduplicación y se
@@ -20,9 +34,18 @@
 - 2026-06-21: se evitó la eliminación completa de lotes mobile parcialmente
   rechazados. Los adaptadores en `mobile/src/adapters` aplican acknowledgements
   por evento y conservan causa e intentos de los registros rechazados.
+- 2026-06-21: se acotó a diez segundos el transporte bulk mobile mediante
+  `AbortController`, evitando que una activación background quede bloqueada por
+  una conexión sin respuesta.
 
 ### Added
 
+- 2026-06-21: se implementaron los adaptadores Expo Location/TaskManager en
+  `mobile/src/adapters/backgroundLocation.ts` y `backgroundTask.ts`, el caso de
+  uso de captura continua y el procesador que persiste cada muestra antes de
+  ejecutar una sincronización bulk acotada.
+- 2026-06-21: se configuraron en `mobile/app.json` los permisos de ubicación en
+  segundo plano, background mode de iOS y foreground service de Android.
 - 2026-06-21: se definieron en
   `mobile/src/ports/backgroundTelemetry.ts` los contratos para coordinar captura
   GPS y procesamiento de sincronización en segundo plano sin acoplar la

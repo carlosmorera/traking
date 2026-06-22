@@ -3,8 +3,25 @@
     "name": "Fleet Driver",
     "slug": "fleet-driver",
     "scheme": "fleetdriver",
-    "plugins": ["expo-location"],
-    "ios": { "supportsTablet": false },
-    "android": { "package": "com.fleet.driver" }
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Fleet Driver usa tu ubicación para registrar la telemetría del vehículo.",
+          "locationAlwaysAndWhenInUsePermission": "Fleet Driver usa tu ubicación en segundo plano para mantener actualizado el monitoreo de la flota.",
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
+        }
+      ]
+    ],
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.fleet.driver"
+    },
+    "android": {
+      "package": "com.fleet.driver",
+      "permissions": ["RECEIVE_BOOT_COMPLETED"]
+    }
   }
 }

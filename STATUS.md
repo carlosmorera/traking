@@ -236,18 +236,31 @@ documentados.
   - Criterio: reintentos conservan el mismo identificador de evento.
   - Evidencia: identidad de instalacion persistida en WatermelonDB, migracion de
     cola legacy y `eventId` almacenado antes del primer intento de red.
-- [~] Implementar captura y sincronizacion en segundo plano.
+- [x] Implementar captura y sincronizacion en segundo plano.
   - Criterio: la cola continua capturando/sincronizando bajo las restricciones
     documentadas de Android/iOS.
-  - Avance: puertos `BackgroundTelemetryUseCase`,
-    `BackgroundLocationCapturePort` y `BackgroundTelemetryTaskPort` definidos;
-    adaptadores Expo TaskManager/Location pendientes de aprobacion.
+  - Evidencia: tarea global Expo TaskManager, `startLocationUpdatesAsync`,
+    servicio foreground Android, background mode iOS, persistencia WatermelonDB
+    antes de red y un intento bulk acotado por cada activacion del sistema.
+  - Validacion: typecheck y prebuild Android exitosos; el manifiesto generado
+    contiene `ACCESS_BACKGROUND_LOCATION`, `FOREGROUND_SERVICE` y
+    `FOREGROUND_SERVICE_LOCATION`.
 - [x] Soportar acknowledgements parciales.
   - Criterio: solo se eliminan registros confirmados; rechazados conservan causa
     e intentos.
   - Evidencia: adaptadores de cola/transporte aplican resultados por `eventId`;
     aceptados se eliminan y rechazados conservan `lastError` y `syncAttempts`.
-- [ ] Validar modo avion, reinicio y reconexion en emulador/dispositivo.
+- [~] Validar modo avion, reinicio y reconexion en emulador/dispositivo.
+  - Evidencia parcial: Mi A2 Lite con Android 10/API 29; APK release compilado e
+    instalado, permisos foreground/background concedidos, tarea persistente
+    registrada, foreground service activo y notificacion visible.
+  - Hallazgos corregidos: `RECEIVE_BOOT_COMPLETED` faltante causaba crash al
+    programar el job persistente; Babel no transformaba decoradores/campos de
+    WatermelonDB en la tarea headless.
+  - Pendiente: recompilar e instalar el APK con ambas correcciones y repetir el
+    ciclo completo offline -> reinicio -> reconexion. El bundle corregido pasa
+    `expo export`, pero la recompilacion final fue bloqueada por el limite de
+    ejecucion elevada de la sesion.
 - [ ] Generar artefacto Android mediante CI/Fastlane.
 
 ## P2 - Infraestructura y entrega
@@ -293,7 +306,9 @@ documentados.
 - Alta disponibilidad, SLO, autoscaling y despliegue AWS real no forman parte del
   criterio de cierre.
 - Las restricciones de background execution de iOS pueden impedir captura
-  continua; la estrategia final debe documentar diferencias por plataforma.
+  continua: el sistema puede espaciar o suspender actualizaciones por bateria,
+  movimiento o cierre forzado. Android requiere notificacion persistente y
+  algunos fabricantes aplican restricciones adicionales de ahorro de bateria.
 - WatermelonDB 0.28 declara soporte para React Native 0.74+, pero React Native
   Directory aun no lo marca como probado sobre New Architecture. La compilacion
   nativa debe validarse en CI o en un host con Android SDK; `expo prebuild`

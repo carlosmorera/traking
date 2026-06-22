@@ -17,7 +17,7 @@ export class TelemetrySyncWorker {
   ) {}
 
   start(observer: QueueObserver) {
-    const tick = () => void this.flush(observer);
+    const tick = () => void this.flushOnce(observer);
     this.timer = setInterval(tick, 15000);
     tick();
     return () => {
@@ -25,7 +25,7 @@ export class TelemetrySyncWorker {
     };
   }
 
-  private async flush(observer: QueueObserver) {
+  async flushOnce(observer: QueueObserver = () => undefined): Promise<void> {
     if (this.running) return;
     this.running = true;
     try {

@@ -17,14 +17,25 @@ type BulkResponse = {
 };
 
 export class FetchTelemetryTransport implements TelemetryTransportPort {
-  constructor(private readonly apiURL: string) {}
+  constructor(
+    private readonly apiURL: string,
+    private readonly timeoutMs = 10_000
+  ) {}
 
   async publishBatch(events: QueuedTelemetry[]): Promise<TelemetryAcknowledgement[]> {
-    const response = await fetch(`${this.apiURL}/api/v1/telemetry/bulk`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ telemetry: events.map(toPayload) })
-    });
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
+    let response: Response;
+    try {
+      response = await fetch(`${this.apiURL}/api/v1/telemetry/bulk`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ telemetry: events.map(toPayload) }),
+        signal: controller.signal
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
     if (!response.ok) {
       throw new Error(`telemetry transport returned HTTP ${response.status}`);
     }
