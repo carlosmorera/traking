@@ -1,15 +1,20 @@
 default_platform(:android)
+opt_out_usage
 
-ARTIFACT_DIRECTORY = File.expand_path("../build/artifacts", __dir__)
-RELEASE_APK = File.expand_path("../android/app/build/outputs/apk/release/app-release.apk", __dir__)
+PROJECT_ROOT = File.expand_path("..", __dir__)
+ANDROID_PROJECT = File.join(PROJECT_ROOT, "android")
+ARTIFACT_DIRECTORY = File.join(PROJECT_ROOT, "build", "artifacts")
+RELEASE_APK = File.join(ANDROID_PROJECT, "app", "build", "outputs", "apk", "release", "app-release.apk")
 
 platform :android do
   desc "Build Android release artifact for the driver app"
   lane :build_release do
     ensure_bundle_exec
-    sh("npx expo prebuild --clean --platform android")
+    Dir.chdir(PROJECT_ROOT) do
+      sh("npx expo prebuild --clean --platform android")
+    end
     gradle(
-      project_dir: "android",
+      project_dir: ANDROID_PROJECT,
       task: "assemble",
       build_type: "Release",
       properties: {

@@ -267,22 +267,32 @@ documentados.
     servicio de ubicacion despues de reiniciar la aplicacion.
   - Validacion: `npm run typecheck`, `assembleRelease` y revision de logcat sin
     errores fatales, de WatermelonDB o de la tarea background.
-- [ ] Generar artefacto Android mediante CI/Fastlane.
+- [x] Generar artefacto Android mediante CI/Fastlane.
+  - Criterio: una lane reproducible genera el APK release y CI lo conserva como
+    artefacto descargable sin publicar en Play Store.
+  - Evidencia: `bundle exec fastlane android build_release` ejecutó Expo
+    prebuild y `assembleRelease` sobre arm64-v8a, generó
+    `build/artifacts/fleet-driver-release.apk` de 26 MB y finalizó correctamente.
+    SHA-256: `bd4c012657abd2d43d92626ee0dcefdcad0d39db4296037e98e8a2357a7bc4cc`.
 
 ## P2 - Infraestructura y entrega
 
 ### 8. Terraform y CI/CD
 
 - [x] Base Terraform con VPC y log group.
-- [x] Workflow mobile de typecheck.
-- [x] Lane Fastlane Android declarada.
+- [x] Workflow mobile de typecheck y artefacto Android.
+- [x] Lane Fastlane Android declarada y validada.
 - [ ] Modelar red, ECS/ALB, MSK, secretos, logs y servicios de datos.
   - Criterio: modulos documentados pasan `terraform validate` y analisis
     estatico sin aplicar infraestructura.
 - [ ] Agregar CI global.
   - Criterio: Go, Next.js, mobile, Terraform y smoke tests Compose se ejecutan
     en pull requests.
-- [ ] Validar Fastlane con artefacto real.
+- [x] Validar Fastlane con artefacto real.
+  - Evidencia: Fastlane 2.236.1 fijado mediante Bundler; la lane usa rutas
+    absolutas, valida la existencia del APK y lo copia a una ubicación estable.
+    GitHub Actions configura Node 20, Java 21 y Ruby 3.3, ejecuta la lane y
+    publica el APK durante 14 días.
 
 ### 9. Documentacion y entregables
 

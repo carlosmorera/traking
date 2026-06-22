@@ -4,6 +4,9 @@
 
 ### Changed
 
+- 2026-06-22: `.github/workflows/mobile.yml` ahora ejecuta typecheck y la lane
+  Fastlane en pushes a `master`/`main` y pull requests, y publica el APK release
+  como artefacto de GitHub Actions durante 14 días.
 - 2026-06-22: se completó en un Mi A2 Lite Android 10/API 29 el ciclo físico de
   modo avión, captura local, reinicio, restauración del servicio foreground,
   reconexión y vaciado automático de la cola. TimescaleDB confirmó 8 eventos y
@@ -22,6 +25,9 @@
 
 ### Fixed
 
+- 2026-06-22: `mobile/fastlane/Fastfile` dejó de depender del directorio de
+  ejecución interno de Fastlane; usa rutas absolutas para Expo, Gradle y el APK,
+  valida el resultado y genera una copia estable para CI.
 - 2026-06-22: la pantalla mobile deja de permanecer en `Inicializando`; refleja
   el estado real de la captura y reporta errores de inicialización.
 - 2026-06-22: la captura manual limita la espera GPS a 15 segundos, usa una
@@ -52,6 +58,9 @@
 
 ### Added
 
+- 2026-06-22: se agregaron `mobile/Gemfile`, `mobile/Gemfile.lock` y exclusión
+  de `mobile/build/` para fijar Fastlane 2.236.1 y mantener fuera de Git los
+  artefactos generados. La lane validada produjo un APK arm64 de 26 MB.
 - 2026-06-21: se implementaron los adaptadores Expo Location/TaskManager en
   `mobile/src/adapters/backgroundLocation.ts` y `backgroundTask.ts`, el caso de
   uso de captura continua y el procesador que persiste cada muestra antes de
