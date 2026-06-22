@@ -1,9 +1,27 @@
 default_platform(:android)
 
+ARTIFACT_DIRECTORY = File.expand_path("../build/artifacts", __dir__)
+RELEASE_APK = File.expand_path("../android/app/build/outputs/apk/release/app-release.apk", __dir__)
+
 platform :android do
   desc "Build Android release artifact for the driver app"
   lane :build_release do
-    sh("cd .. && npx expo prebuild --platform android --non-interactive")
-    gradle(project_dir: "../android", task: "assemble", build_type: "Release")
+    ensure_bundle_exec
+    sh("npx expo prebuild --clean --platform android")
+    gradle(
+      project_dir: "android",
+      task: "assemble",
+      build_type: "Release",
+      properties: {
+        "reactNativeArchitectures" => ENV.fetch("ANDROID_ARCHITECTURES", "arm64-v8a")
+      }
+    )
+
+    UI.user_error!("Release APK was not generated at #{RELEASE_APK}") unless File.exist?(RELEASE_APK)
+
+    FileUtils.mkdir_p(ARTIFACT_DIRECTORY)
+    artifact_path = File.join(ARTIFACT_DIRECTORY, "fleet-driver-release.apk")
+    FileUtils.cp(RELEASE_APK, artifact_path)
+    UI.success("Android release artifact: #{artifact_path}")
   end
 end

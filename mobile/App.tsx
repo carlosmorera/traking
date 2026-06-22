@@ -14,11 +14,25 @@ export default function App() {
   const [backgroundEnabled, setBackgroundEnabled] = useState(false);
 
   useEffect(() => {
+    let mounted = true;
     const unsubscribe = telemetrySyncWorker.start((count) => setQueued(count));
-    void backgroundTelemetry.status().then((current) => {
-      setBackgroundEnabled(current.captureEnabled);
-    });
-    return unsubscribe;
+    void backgroundTelemetry.status()
+      .then(async (current) => current.captureEnabled
+        ? backgroundTelemetry.enable()
+        : current)
+      .then((current) => {
+        if (!mounted) return;
+        setBackgroundEnabled(current.captureEnabled);
+        setStatus(current.captureEnabled ? "Captura en segundo plano activa" : "Listo");
+      })
+      .catch((error: unknown) => {
+        if (!mounted) return;
+        setStatus(error instanceof Error ? error.message : "No fue posible inicializar la captura");
+      });
+    return () => {
+      mounted = false;
+      unsubscribe();
+    };
   }, []);
 
   async function capturePoint() {
@@ -28,7 +42,13 @@ export default function App() {
       setStatus("Permiso de ubicacion denegado");
       return;
     }
-    const current = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+    let current: Location.LocationObject;
+    try {
+      current = await getLocationWithFallback();
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "No fue posible obtener la ubicacion");
+      return;
+    }
     await telemetryQueue.enqueue({
       vehicleId,
       occurredAt: new Date(current.timestamp).toISOString(),
@@ -40,6 +60,7 @@ export default function App() {
       source: "driver-mobile",
       metadata: { accuracyMeters: String(current.coords.accuracy ?? "") }
     });
+    setQueued(await telemetryQueue.countPending());
     setStatus("Punto guardado localmente");
   }
 
@@ -83,6 +104,26 @@ export default function App() {
       </Pressable>
     </SafeAreaView>
   );
+}
+
+async function getLocationWithFallback(): Promise<Location.LocationObject> {
+  const currentPosition = Location.getCurrentPositionAsync({
+    accuracy: Location.Accuracy.Balanced
+  });
+  const timeout = new Promise<never>((_, reject) => {
+    setTimeout(() => reject(new Error("location_timeout")), 15_000);
+  });
+
+  try {
+    return await Promise.race([currentPosition, timeout]);
+  } catch {
+    const lastKnown = await Location.getLastKnownPositionAsync({
+      maxAge: 5 * 60_000,
+      requiredAccuracy: 500
+    });
+    if (lastKnown) return lastKnown;
+    throw new Error("No hay una ubicacion reciente disponible");
+  }
 }
 
 const styles = StyleSheet.create({

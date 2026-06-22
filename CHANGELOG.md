@@ -4,6 +4,10 @@
 
 ### Changed
 
+- 2026-06-22: se completó en un Mi A2 Lite Android 10/API 29 el ciclo físico de
+  modo avión, captura local, reinicio, restauración del servicio foreground,
+  reconexión y vaciado automático de la cola. TimescaleDB confirmó 8 eventos y
+  8 `eventId` distintos para `driver-device`.
 - 2026-06-21: se inició la validación física en un Mi A2 Lite Android 10/API 29.
   Se verificaron compilación release, instalación, permisos background, registro
   persistente de TaskManager, foreground service y notificación Android. La
@@ -18,6 +22,14 @@
 
 ### Fixed
 
+- 2026-06-22: la pantalla mobile deja de permanecer en `Inicializando`; refleja
+  el estado real de la captura y reporta errores de inicialización.
+- 2026-06-22: la captura manual limita la espera GPS a 15 segundos, usa una
+  ubicación reciente como respaldo y actualiza inmediatamente el contador de la
+  cola persistente.
+- 2026-06-22: al relanzar la aplicación con una tarea background registrada se
+  vuelve a registrar `startLocationUpdatesAsync`, restaurando de forma
+  idempotente `LocationTaskService` y su notificación foreground.
 - 2026-06-21: la validación física en Android 10 detectó que Expo TaskManager
   programaba un job persistente sin `RECEIVE_BOOT_COMPLETED`. Se agregó el
   permiso en `mobile/app.json` para evitar el crash del proceso al entregar la

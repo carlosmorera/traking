@@ -20,7 +20,6 @@ export class ExpoBackgroundLocationCapture implements BackgroundLocationCaptureP
       throw new Error("background_location_permission_denied");
     }
 
-    if (await this.isStarted()) return;
     await Location.startLocationUpdatesAsync(BACKGROUND_LOCATION_TASK, {
       accuracy: Location.Accuracy.Balanced,
       distanceInterval: 25,

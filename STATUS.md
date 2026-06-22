@@ -1,6 +1,6 @@
 # Estado del proyecto: Fleet Monitoring Platform
 
-Ultima actualizacion: 2026-06-21
+Ultima actualizacion: 2026-06-22
 
 ## Convenciones
 
@@ -15,8 +15,8 @@ El proyecto es un MVP funcional con backend, portal web, persistencia de series 
 tiempo, Kafka, Druid y aplicacion movil offline-first. El flujo critico P0 ya usa
 Kafka como frontera asincrona, persiste con idempotencia atomica, conserva la
 analitica en un outbox transaccional y cuenta con un smoke test reproducible.
-Mobile en segundo plano, dependencias vulnerables, infraestructura y entregables
-aun impiden considerar terminada la prueba tecnica.
+Las dependencias vulnerables moderadas, infraestructura y entregables aun
+impiden considerar terminada la prueba tecnica.
 
 Objetivo de cierre: prueba tecnica solida, reproducible localmente, con LLM
 opcional, infraestructura AWS validable sin `terraform apply` y entregables
@@ -250,17 +250,23 @@ documentados.
     e intentos.
   - Evidencia: adaptadores de cola/transporte aplican resultados por `eventId`;
     aceptados se eliminan y rechazados conservan `lastError` y `syncAttempts`.
-- [~] Validar modo avion, reinicio y reconexion en emulador/dispositivo.
-  - Evidencia parcial: Mi A2 Lite con Android 10/API 29; APK release compilado e
-    instalado, permisos foreground/background concedidos, tarea persistente
-    registrada, foreground service activo y notificacion visible.
-  - Hallazgos corregidos: `RECEIVE_BOOT_COMPLETED` faltante causaba crash al
-    programar el job persistente; Babel no transformaba decoradores/campos de
-    WatermelonDB en la tarea headless.
-  - Pendiente: recompilar e instalar el APK con ambas correcciones y repetir el
-    ciclo completo offline -> reinicio -> reconexion. El bundle corregido pasa
-    `expo export`, pero la recompilacion final fue bloqueada por el limite de
-    ejecucion elevada de la sesion.
+- [x] Validar modo avion, reinicio y reconexion en emulador/dispositivo.
+  - Evidencia: APK release instalado en un Mi A2 Lite con Android 10/API 29;
+    permisos foreground/background, tarea persistente, servicio foreground y
+    notificacion verificados.
+  - Ciclo fisico: modo avion habilitado mediante Connectivity Service, red
+    activa `none`, captura local con cola `1`, cierre y relanzamiento conservando
+    el evento y restaurando `LocationTaskService`, salida de modo avion y
+    resincronizacion automatica hasta cola `0`.
+  - Persistencia: TimescaleDB termino con 8 eventos y 8 `eventId` distintos para
+    `driver-device`; se verificaron capturas manuales y background con la misma
+    identidad persistente de dispositivo.
+  - Hallazgos corregidos: permiso `RECEIVE_BOOT_COMPLETED`, transformacion Babel
+    de modelos WatermelonDB, estado inicial de UI, timeout GPS con respaldo a la
+    ultima ubicacion, contador local inmediato y reanudacion idempotente del
+    servicio de ubicacion despues de reiniciar la aplicacion.
+  - Validacion: `npm run typecheck`, `assembleRelease` y revision de logcat sin
+    errores fatales, de WatermelonDB o de la tarea background.
 - [ ] Generar artefacto Android mediante CI/Fastlane.
 
 ## P2 - Infraestructura y entrega
@@ -310,9 +316,9 @@ documentados.
   movimiento o cierre forzado. Android requiere notificacion persistente y
   algunos fabricantes aplican restricciones adicionales de ahorro de bateria.
 - WatermelonDB 0.28 declara soporte para React Native 0.74+, pero React Native
-  Directory aun no lo marca como probado sobre New Architecture. La compilacion
-  nativa debe validarse en CI o en un host con Android SDK; `expo prebuild`
-  funciona con Expo SDK 56.
+  Directory aun no lo marca como probado sobre New Architecture. `expo
+  prebuild`, `assembleRelease` y la ejecucion fisica funcionan con Expo SDK 56;
+  falta trasladar esta validacion a CI.
 - El outbox analitico entrega al menos una vez. Una caida entre la confirmacion
   de Kafka y el marcado `published_at` puede republicar el mismo `eventId`;
   Druid debe tratar esa identidad como clave de reconciliacion.
