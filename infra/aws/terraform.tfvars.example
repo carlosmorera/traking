@@ -1,0 +1,14 @@
+project     = "fleet-monitoring"
+environment = "dev"
+aws_region  = "us-east-1"
+
+acm_certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/replace"
+
+# Build and push immutable images before creating a release.
+backend_image_uri  = "123456789012.dkr.ecr.us-east-1.amazonaws.com/fleet-backend@sha256:replace"
+frontend_image_uri = "123456789012.dkr.ecr.us-east-1.amazonaws.com/fleet-frontend@sha256:replace"
+
+enable_application_services = false
+
+backend_desired_count  = 2
+frontend_desired_count = 2

@@ -4,6 +4,9 @@
 
 ### Changed
 
+- 2026-06-22: `infra/aws` evolucionó de una VPC mínima a un modelo modular de
+  despliegue en dos zonas con activación separada de infraestructura y procesos,
+  evitando arrancar ECS antes de poblar secretos y publicar imágenes.
 - 2026-06-22: `.github/workflows/mobile.yml` ahora ejecuta typecheck y la lane
   Fastlane en pushes a `master`/`main` y pull requests, y publica el APK release
   como artefacto de GitHub Actions durante 14 días.
@@ -58,6 +61,14 @@
 
 ### Added
 
+- 2026-06-22: se agregaron módulos Terraform para red, ECS Fargate y MSK,
+  balanceador HTTPS con ACM, autoscaling, Secrets Manager, CloudWatch, variables
+  de release, outputs y documentación en `infra/aws/README.md`.
+- 2026-06-22: se añadió `.github/workflows/terraform.yml` para ejecutar formato,
+  inicialización, validación y análisis estático con TFLint y reglas AWS.
+- 2026-06-22: `docs/12-factor-audit.md` documenta cumplimiento, brechas de
+  paridad/migraciones y la transición pendiente desde Kafka plaintext hacia
+  TLS/IAM.
 - 2026-06-22: se agregaron `mobile/Gemfile`, `mobile/Gemfile.lock` y exclusión
   de `mobile/build/` para fijar Fastlane 2.236.1 y mantener fuera de Git los
   artefactos generados. La lane validada produjo un APK arm64 de 26 MB.
