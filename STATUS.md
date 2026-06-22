@@ -282,22 +282,21 @@ documentados.
 - [x] Base Terraform con VPC y log group.
 - [x] Workflow mobile de typecheck y artefacto Android.
 - [x] Lane Fastlane Android declarada y validada.
-- [~] Modelar red, ECS/ALB, MSK, secretos, logs y servicios de datos.
+- [x] Modelar red, ECS/ALB, MSK, secretos, logs y servicios de datos.
   - Criterio: modulos documentados pasan `terraform validate` y analisis
     estatico sin aplicar infraestructura.
   - Implementado: VPC de dos zonas, subredes públicas/privadas, NAT, ALB HTTPS,
     ECS Fargate con autoscaling, MSK provisionado, Secrets Manager, CloudWatch y
     TimescaleDB externo compatible con hypertables.
-  - Evidencia local: provider AWS 5.100.0 fijado, `terraform init
-    -backend=false` y una validación inicial exitosos; `terraform fmt -check
-    -recursive` permanece limpio después de los ajustes.
-  - Pendiente de cierre: confirmar en `terraform-ci` la validación final y el
-    análisis TFLint con reglas AWS. La repetición local quedó limitada porque el
-    sandbox no puede iniciar el binario del provider y se agotó la ejecución
-    elevada de la sesión.
-- [ ] Agregar CI global.
+  - Evidencia: provider AWS 5.100.0 fijado; `terraform init -backend=false`,
+    `terraform validate`, `terraform fmt -check -recursive` y TFLint 0.63.1 con
+    ruleset AWS 0.46.0 finalizan sin hallazgos.
+- [x] Agregar CI global.
   - Criterio: Go, Next.js, mobile, Terraform y smoke tests Compose se ejecutan
     en pull requests.
+  - Evidencia: `.github/workflows/ci.yml` ejecuta pruebas Go con race detector,
+    pruebas/build Next.js, typecheck mobile, validación/TFLint Terraform y el
+    smoke HTTP -> Kafka -> TimescaleDB -> SSE en Compose.
 - [x] Validar Fastlane con artefacto real.
   - Evidencia: Fastlane 2.236.1 fijado mediante Bundler; la lane usa rutas
     absolutas, valida la existencia del APK y lo copia a una ubicación estable.

@@ -28,6 +28,9 @@
 
 ### Fixed
 
+- 2026-06-22: los módulos Terraform `network`, `msk` y `ecs-service` ahora
+  declaran explícitamente las restricciones de Terraform y AWS provider,
+  eliminando los seis hallazgos detectados por TFLint.
 - 2026-06-22: `mobile/fastlane/Fastfile` dejó de depender del directorio de
   ejecución interno de Fastlane; usa rutas absolutas para Expo, Gradle y el APK,
   valida el resultado y genera una copia estable para CI.
@@ -61,6 +64,11 @@
 
 ### Added
 
+- 2026-06-22: se agregó `.github/workflows/ci.yml` con validación integral de
+  backend, frontend, mobile, Terraform y smoke Compose para cada pull request.
+- 2026-06-22: `tests/ci/smoke.sh` levanta dependencias, aplica migraciones,
+  inicia la API, espera readiness y ejecuta el recorrido reproducible
+  HTTP/Kafka/TimescaleDB/SSE con limpieza garantizada.
 - 2026-06-22: se agregaron módulos Terraform para red, ECS Fargate y MSK,
   balanceador HTTPS con ACM, autoscaling, Secrets Manager, CloudWatch, variables
   de release, outputs y documentación en `infra/aws/README.md`.
