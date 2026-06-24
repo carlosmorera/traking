@@ -25,7 +25,11 @@ func NewOpenAIPlanner(model llms.Model) *OpenAIPlanner {
 			`You classify a fleet operations question into a strict JSON plan.
 Return only JSON with this shape:
 {"intent":"stopped_vehicles","minimumStoppedMinutes":20,"criticalOnly":true}
-Allowed intent: stopped_vehicles.
+Allowed intents:
+- stopped_vehicles: questions asking which vehicles are stopped/idle for a duration, optionally in critical zones.
+- fleet_analytics_summary: questions asking for analytics summaries, distance traveled, stopped time by vehicle, metrics, Druid or aggregate telemetry.
+- speeding_vehicles: questions asking which vehicles have speeding or exceeded the speed threshold.
+- low_speed_vehicles: questions asking which vehicles are moving below a speed threshold.
 Reject unrelated questions by returning:
 {"intent":"unsupported","minimumStoppedMinutes":0,"criticalOnly":false}
 Never produce SQL, code, tool names, explanations, or fields outside this schema.
@@ -66,6 +70,15 @@ func (planner *OpenAIPlanner) Plan(ctx context.Context, question string) (ports.
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&payload); err != nil {
 		return ports.AgentPlan{}, fmt.Errorf("%w: malformed LLM response", application.ErrInvalidAgentPlan)
+	}
+	if payload.Intent == string(ports.AgentIntentFleetAnalyticsSummary) {
+		return ports.AgentPlan{Intent: ports.AgentIntentFleetAnalyticsSummary}, nil
+	}
+	if payload.Intent == string(ports.AgentIntentSpeedingVehicles) {
+		return ports.AgentPlan{Intent: ports.AgentIntentSpeedingVehicles}, nil
+	}
+	if payload.Intent == string(ports.AgentIntentLowSpeedVehicles) {
+		return ports.AgentPlan{Intent: ports.AgentIntentLowSpeedVehicles, SpeedKPH: 10}, nil
 	}
 	if payload.Intent != string(ports.AgentIntentStoppedVehicles) {
 		return ports.AgentPlan{}, application.ErrUnsupportedIntent

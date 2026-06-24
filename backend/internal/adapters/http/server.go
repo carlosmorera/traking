@@ -21,6 +21,7 @@ func RegisterRoutes(
 	repository ports.TelemetryRepository,
 	snapshotRepository ports.FleetSnapshotRepository,
 	agent ports.OperationalAgent,
+	alertPolicy ports.AlertPolicyUseCase,
 	readiness ports.ReadinessUseCase,
 	hub *TelemetryHub,
 	logger *slog.Logger,
@@ -30,6 +31,7 @@ func RegisterRoutes(
 		repository:         repository,
 		snapshotRepository: snapshotRepository,
 		agent:              agent,
+		alertPolicy:        alertPolicy,
 		readiness:          readiness,
 		hub:                hub,
 		logger:             logger,
@@ -42,6 +44,8 @@ func RegisterRoutes(
 	mux.HandleFunc("GET /api/v1/vehicles/{vehicleId}/telemetry/latest", handler.latest)
 	mux.HandleFunc("GET /api/v1/vehicles/latest", handler.latestFleet)
 	mux.HandleFunc("POST /api/v1/assistant/query", handler.askAssistant)
+	mux.HandleFunc("GET /api/v1/settings/alert-policy", handler.getAlertPolicy)
+	mux.HandleFunc("PUT /api/v1/settings/alert-policy", handler.updateAlertPolicy)
 	mux.Handle("GET /api/v1/telemetry/stream", hub)
 }
 
@@ -50,6 +54,7 @@ type telemetryHandler struct {
 	repository         ports.TelemetryRepository
 	snapshotRepository ports.FleetSnapshotRepository
 	agent              ports.OperationalAgent
+	alertPolicy        ports.AlertPolicyUseCase
 	readiness          ports.ReadinessUseCase
 	hub                *TelemetryHub
 	logger             *slog.Logger
@@ -135,6 +140,39 @@ func (handler telemetryHandler) askAssistant(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	writeJSON(w, http.StatusOK, answer)
+}
+
+func (handler telemetryHandler) getAlertPolicy(w http.ResponseWriter, r *http.Request) {
+	if handler.alertPolicy == nil {
+		writeError(w, http.StatusServiceUnavailable, "alert_policy_unavailable")
+		return
+	}
+	policy, err := handler.alertPolicy.AlertPolicy(r.Context())
+	if err != nil {
+		writeAPIError(w, classifyError(err, http.StatusServiceUnavailable))
+		return
+	}
+	writeJSON(w, http.StatusOK, alertPolicyResponse{SpeedLimitKPH: policy.SpeedLimitKPH})
+}
+
+func (handler telemetryHandler) updateAlertPolicy(w http.ResponseWriter, r *http.Request) {
+	if handler.alertPolicy == nil {
+		writeError(w, http.StatusServiceUnavailable, "alert_policy_unavailable")
+		return
+	}
+	var request alertPolicyRequest
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_json")
+		return
+	}
+	policy, err := handler.alertPolicy.UpdateAlertPolicy(r.Context(), domain.AlertPolicy{
+		SpeedLimitKPH: request.SpeedLimitKPH,
+	})
+	if err != nil {
+		writeAPIError(w, classifyError(err, http.StatusBadRequest))
+		return
+	}
+	writeJSON(w, http.StatusOK, alertPolicyResponse{SpeedLimitKPH: policy.SpeedLimitKPH})
 }
 
 func (handler telemetryHandler) latest(w http.ResponseWriter, r *http.Request) {

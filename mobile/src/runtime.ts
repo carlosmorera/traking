@@ -14,8 +14,12 @@ import { configureBackgroundLocationTask } from "./adapters/backgroundTask";
 import { TelemetrySyncWorker } from "./services/syncWorker";
 import { BackgroundTelemetryService } from "./services/backgroundTelemetry";
 import { QueueingBackgroundTelemetryTask } from "./services/backgroundTelemetryTask";
+import { telemetryApiURLsFromEnvironment } from "./domain/telemetryEndpoint";
 
-const apiURL = process.env.EXPO_PUBLIC_TELEMETRY_API_URL ?? "http://localhost:8080";
+const apiURLs = telemetryApiURLsFromEnvironment(
+  process.env.EXPO_PUBLIC_TELEMETRY_API_URL,
+  process.env.EXPO_PUBLIC_TELEMETRY_API_URLS
+);
 const vehicleId = process.env.EXPO_PUBLIC_VEHICLE_ID ?? "driver-device";
 const identity = new WatermelonDeviceIdentity(database);
 
@@ -27,7 +31,7 @@ export const telemetryQueue = new WatermelonTelemetryQueue(
 
 export const telemetrySyncWorker = new TelemetrySyncWorker(
   telemetryQueue,
-  new FetchTelemetryTransport(apiURL),
+  new FetchTelemetryTransport(apiURLs),
   new NetInfoConnectivity()
 );
 

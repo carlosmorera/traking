@@ -30,6 +30,10 @@ export type FleetAlert = {
   telemetryId: string;
 };
 
+export type AlertPolicy = {
+  speedLimitKph: number;
+};
+
 export type StoppedVehicle = {
   vehicleId: string;
   driverId?: string;
@@ -47,4 +51,25 @@ export type AgentAnswer = {
   intent: string;
   generatedAt: string;
   vehicles: StoppedVehicle[];
+  analytics?: FleetAnalyticsSummary[];
+  speeding?: SpeedingVehicle[];
+  lowSpeed?: SpeedingVehicle[];
+};
+
+export type FleetAnalyticsSummary = {
+  vehicleId: string;
+  events: number;
+  distanceMeters: number;
+  stoppedSeconds: number;
+  maxSpeedKph: number;
+};
+
+export type SpeedingVehicle = {
+  vehicleId: string;
+  driverId?: string;
+  latitude: number;
+  longitude: number;
+  speedKph: number;
+  occurredAt: string;
+  eventId: string;
 };

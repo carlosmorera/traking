@@ -4,6 +4,7 @@
     "slug": "fleet-driver",
     "scheme": "fleetdriver",
     "plugins": [
+      "./plugins/withLocalApiNetworkSecurity",
       [
         "expo-location",
         {

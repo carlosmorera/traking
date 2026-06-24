@@ -1,9 +1,13 @@
-package domain
+package domain_test
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/carlos/fleet-monitoring/backend/internal/domain"
+)
 
 func TestGeofenceContainsOnlyActiveCoordinatesInsideBounds(t *testing.T) {
-	zone := Geofence{
+	zone := domain.Geofence{
 		MinLatitude:  4.58,
 		MaxLatitude:  4.66,
 		MinLongitude: -74.12,

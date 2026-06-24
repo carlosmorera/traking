@@ -10,6 +10,14 @@ type assistantRequest struct {
 	Question string `json:"question"`
 }
 
+type alertPolicyRequest struct {
+	SpeedLimitKPH float64 `json:"speedLimitKph"`
+}
+
+type alertPolicyResponse struct {
+	SpeedLimitKPH float64 `json:"speedLimitKph"`
+}
+
 type telemetryBulkRequest struct {
 	Telemetry []telemetryRequest `json:"telemetry"`
 }

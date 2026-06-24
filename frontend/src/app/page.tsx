@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { AgentChat } from "../components/AgentChat";
 import { AlertsPanel } from "../components/AlertsPanel";
 import { FleetMap } from "../components/FleetMap";
@@ -11,6 +12,7 @@ const apiURL = process.env.NEXT_PUBLIC_TELEMETRY_API_URL ?? "http://localhost:80
 
 export default function Page() {
   const telemetry = useTelemetryStream(apiURL);
+  const [selectedVehicleId, setSelectedVehicleId] = useState<string>();
 
   return (
     <main className="shell">
@@ -23,13 +25,21 @@ export default function Page() {
       </header>
       <FleetSummary status={telemetry.status} vehicles={telemetry.vehicles} />
       <div className="ops-grid">
-        <FleetMap vehicles={telemetry.vehicles} />
+        <FleetMap
+          vehicles={telemetry.vehicles}
+          selectedVehicleId={selectedVehicleId}
+          onSelectVehicle={setSelectedVehicleId}
+        />
         <div className="side-stack">
-          <AlertsPanel alerts={telemetry.alerts} />
+          <AlertsPanel alerts={telemetry.alerts} apiURL={apiURL} />
           <AgentChat apiURL={apiURL} />
         </div>
       </div>
-      <TelemetryTable vehicles={telemetry.vehicles} />
+      <TelemetryTable
+        vehicles={telemetry.vehicles}
+        selectedVehicleId={selectedVehicleId}
+        onSelectVehicle={setSelectedVehicleId}
+      />
     </main>
   );
 }

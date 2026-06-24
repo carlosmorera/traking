@@ -17,6 +17,7 @@ import (
 
 var (
 	minutesPattern       = regexp.MustCompile(`(?i)(\d+)\s*(min|minuto|minutos|minute|minutes)`)
+	speedPattern         = regexp.MustCompile(`(?i)(\d+(?:[.,]\d+)?)\s*(km/h|kmh|kph|km)?`)
 	ErrUnsupportedIntent = errors.New("unsupported agent intent")
 	ErrInvalidAgentPlan  = errors.New("invalid agent plan")
 )
@@ -31,6 +32,22 @@ func (planner *DeterministicPlanner) Plan(_ context.Context, question string) (p
 	normalized := normalizeQuestion(question)
 	if normalized == "" {
 		return ports.AgentPlan{}, ErrQuestionRequired
+	}
+	if containsFleetAnalyticsIntent(normalized) {
+		return validateAgentPlan(ports.AgentPlan{
+			Intent: ports.AgentIntentFleetAnalyticsSummary,
+		})
+	}
+	if containsSpeedingIntent(normalized) {
+		return validateAgentPlan(ports.AgentPlan{
+			Intent: ports.AgentIntentSpeedingVehicles,
+		})
+	}
+	if containsLowSpeedIntent(normalized) {
+		return validateAgentPlan(ports.AgentPlan{
+			Intent:   ports.AgentIntentLowSpeedVehicles,
+			SpeedKPH: extractSpeedKPH(normalized, 10),
+		})
 	}
 	if !containsStoppedVehicleIntent(normalized) {
 		return ports.AgentPlan{}, ErrUnsupportedIntent
@@ -53,11 +70,16 @@ func NewFallbackPlanner(primary, fallback ports.AgentPlanner) *FallbackPlanner {
 }
 
 func (planner *FallbackPlanner) Plan(ctx context.Context, question string) (ports.AgentPlan, error) {
+	fallbackPlan, fallbackErr := planner.fallback.Plan(ctx, question)
+	if fallbackErr == nil {
+		return validateAgentPlan(fallbackPlan)
+	}
+
 	plan, err := planner.primary.Plan(ctx, question)
 	if err == nil {
 		return validateAgentPlan(plan)
 	}
-	return planner.fallback.Plan(ctx, question)
+	return ports.AgentPlan{}, fallbackErr
 }
 
 type FleetQueryTool struct {
@@ -89,6 +111,18 @@ func (tool *FleetQueryTool) Execute(ctx context.Context, plan ports.AgentPlan) (
 	return tool.annotateGeofences(vehicles, zones, plan.CriticalOnly), nil
 }
 
+func (tool *FleetQueryTool) AnalyticsSummary(ctx context.Context) ([]ports.FleetAnalyticsSummary, error) {
+	return tool.queries.FleetAnalyticsSummary(ctx, 20)
+}
+
+func (tool *FleetQueryTool) SpeedingVehicles(ctx context.Context) ([]ports.SpeedingVehicle, error) {
+	return tool.queries.SpeedingVehicles(ctx, 30, 20)
+}
+
+func (tool *FleetQueryTool) LowSpeedVehicles(ctx context.Context, maxSpeedKPH float64) ([]ports.SpeedingVehicle, error) {
+	return tool.queries.LowSpeedVehicles(ctx, maxSpeedKPH, 20)
+}
+
 type OperationalAgent struct {
 	planner ports.AgentPlanner
 	tool    ports.FleetTool
@@ -115,6 +149,56 @@ func (agent *OperationalAgent) Ask(ctx context.Context, question string) (ports.
 	if err != nil {
 		return ports.AgentAnswer{}, err
 	}
+	if plan.Intent == ports.AgentIntentFleetAnalyticsSummary {
+		analytics, err := agent.tool.AnalyticsSummary(ctx)
+		if err != nil {
+			return ports.AgentAnswer{}, err
+		}
+		return ports.AgentAnswer{
+			Question:    question,
+			Answer:      fmt.Sprintf("Encontré métricas analíticas para %d vehículos.", len(analytics)),
+			Intent:      string(plan.Intent),
+			GeneratedAt: agent.now().UTC(),
+			Vehicles:    []ports.StoppedVehicle{},
+			Analytics:   analytics,
+		}, nil
+	}
+	if plan.Intent == ports.AgentIntentSpeedingVehicles {
+		speeding, err := agent.tool.SpeedingVehicles(ctx)
+		if err != nil {
+			return ports.AgentAnswer{}, err
+		}
+		answer := "No encontré vehículos con exceso de velocidad."
+		if len(speeding) > 0 {
+			answer = fmt.Sprintf("Encontré %d vehículos con exceso de velocidad.", len(speeding))
+		}
+		return ports.AgentAnswer{
+			Question:    question,
+			Answer:      answer,
+			Intent:      string(plan.Intent),
+			GeneratedAt: agent.now().UTC(),
+			Vehicles:    []ports.StoppedVehicle{},
+			Speeding:    speeding,
+		}, nil
+	}
+	if plan.Intent == ports.AgentIntentLowSpeedVehicles {
+		vehicles, err := agent.tool.LowSpeedVehicles(ctx, plan.SpeedKPH)
+		if err != nil {
+			return ports.AgentAnswer{}, err
+		}
+		answer := fmt.Sprintf("No encontré vehículos transitando a menos de %.1f km/h.", plan.SpeedKPH)
+		if len(vehicles) > 0 {
+			answer = fmt.Sprintf("Encontré %d vehículos transitando a menos de %.1f km/h.", len(vehicles), plan.SpeedKPH)
+		}
+		return ports.AgentAnswer{
+			Question:    question,
+			Answer:      answer,
+			Intent:      string(plan.Intent),
+			GeneratedAt: agent.now().UTC(),
+			Vehicles:    []ports.StoppedVehicle{},
+			LowSpeed:    vehicles,
+		}, nil
+	}
 	vehicles, err := agent.tool.Execute(ctx, plan)
 	if err != nil {
 		return ports.AgentAnswer{}, err
@@ -136,6 +220,18 @@ func (agent *OperationalAgent) Ask(ctx context.Context, question string) (ports.
 }
 
 func validateAgentPlan(plan ports.AgentPlan) (ports.AgentPlan, error) {
+	if plan.Intent == ports.AgentIntentFleetAnalyticsSummary {
+		return plan, nil
+	}
+	if plan.Intent == ports.AgentIntentSpeedingVehicles {
+		return plan, nil
+	}
+	if plan.Intent == ports.AgentIntentLowSpeedVehicles {
+		if plan.SpeedKPH <= 0 || plan.SpeedKPH > 300 {
+			return ports.AgentPlan{}, ErrInvalidAgentPlan
+		}
+		return plan, nil
+	}
 	if plan.Intent != ports.AgentIntentStoppedVehicles {
 		return ports.AgentPlan{}, ErrUnsupportedIntent
 	}
@@ -145,6 +241,44 @@ func validateAgentPlan(plan ports.AgentPlan) (ports.AgentPlan, error) {
 	return plan, nil
 }
 
+func containsLowSpeedIntent(question string) bool {
+	hasSpeed := strings.Contains(question, "velocidad") ||
+		strings.Contains(question, "transit") ||
+		strings.Contains(question, "circul") ||
+		strings.Contains(question, "km") ||
+		strings.Contains(question, "speed")
+	hasLow := strings.Contains(question, "menos de") ||
+		strings.Contains(question, "menor a") ||
+		strings.Contains(question, "menor que") ||
+		strings.Contains(question, "por debajo") ||
+		strings.Contains(question, "debajo de") ||
+		strings.Contains(question, "inferior a") ||
+		strings.Contains(question, "lower than") ||
+		strings.Contains(question, "under")
+	return hasSpeed && hasLow
+}
+
+func containsSpeedingIntent(question string) bool {
+	return strings.Contains(question, "exceso de velocidad") ||
+		strings.Contains(question, "excesos de velocidad") ||
+		strings.Contains(question, "sobre velocidad") ||
+		strings.Contains(question, "sobrevelocidad") ||
+		strings.Contains(question, "alta velocidad") ||
+		strings.Contains(question, "speeding") ||
+		strings.Contains(question, "overspeed")
+}
+
+func containsFleetAnalyticsIntent(question string) bool {
+	return strings.Contains(question, "distancia") ||
+		strings.Contains(question, "recorrid") ||
+		strings.Contains(question, "tiempo detenido") ||
+		strings.Contains(question, "metric") ||
+		strings.Contains(question, "metrica") ||
+		strings.Contains(question, "analitica") ||
+		strings.Contains(question, "analytics") ||
+		strings.Contains(question, "druid")
+}
+
 func extractMinutes(question string, fallback int) int {
 	matches := minutesPattern.FindStringSubmatch(question)
 	if len(matches) < 2 {
@@ -152,6 +286,19 @@ func extractMinutes(question string, fallback int) int {
 	}
 	value, err := strconv.Atoi(matches[1])
 	if err != nil || value <= 0 || value > 1440 {
+		return fallback
+	}
+	return value
+}
+
+func extractSpeedKPH(question string, fallback float64) float64 {
+	matches := speedPattern.FindStringSubmatch(question)
+	if len(matches) < 2 {
+		return fallback
+	}
+	normalized := strings.ReplaceAll(matches[1], ",", ".")
+	value, err := strconv.ParseFloat(normalized, 64)
+	if err != nil || value <= 0 || value > 300 {
 		return fallback
 	}
 	return value

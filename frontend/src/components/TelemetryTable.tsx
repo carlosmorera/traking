@@ -1,7 +1,17 @@
 import { Navigation, RadioTower } from "lucide-react";
 import type { TelemetryPoint } from "../lib/types";
 
-export function TelemetryTable({ vehicles }: { vehicles: TelemetryPoint[] }) {
+type TelemetryTableProps = {
+  vehicles: TelemetryPoint[];
+  selectedVehicleId?: string;
+  onSelectVehicle: (vehicleId: string) => void;
+};
+
+export function TelemetryTable({
+  vehicles,
+  selectedVehicleId,
+  onSelectVehicle
+}: TelemetryTableProps) {
   return (
     <section className="panel telemetry-panel">
       <div className="section-title">
@@ -22,7 +32,19 @@ export function TelemetryTable({ vehicles }: { vehicles: TelemetryPoint[] }) {
           </thead>
           <tbody>
             {vehicles.map((vehicle) => (
-              <tr key={vehicle.vehicleId}>
+              <tr
+                key={vehicle.vehicleId}
+                className={vehicle.vehicleId === selectedVehicleId ? "telemetry-row-selected" : undefined}
+                onClick={() => onSelectVehicle(vehicle.vehicleId)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    onSelectVehicle(vehicle.vehicleId);
+                  }
+                }}
+                tabIndex={0}
+                aria-selected={vehicle.vehicleId === selectedVehicleId}
+              >
                 <td>{vehicle.vehicleId}</td>
                 <td>{vehicle.driverId || "Sin asignar"}</td>
                 <td>{vehicle.speedKph.toFixed(1)} km/h</td>

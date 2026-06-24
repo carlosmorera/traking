@@ -83,12 +83,18 @@ type TelemetryProcessor struct {
 	publisher         ports.TelemetryPublisher
 	historyRepository ports.TelemetryHistoryRepository
 	alertPublisher    ports.FleetAlertPublisher
+	alertPolicy       ports.AlertPolicyReader
 	logger            *slog.Logger
 	now               func() time.Time
 }
 
 func (service *TelemetryProcessor) WithAlerts(publisher ports.FleetAlertPublisher) *TelemetryProcessor {
 	service.alertPublisher = publisher
+	return service
+}
+
+func (service *TelemetryProcessor) WithAlertPolicy(reader ports.AlertPolicyReader) *TelemetryProcessor {
+	service.alertPolicy = reader
 	return service
 }
 
@@ -150,7 +156,16 @@ func (service *TelemetryProcessor) Process(ctx context.Context, point domain.Tel
 		service.logger.Warn("telemetry SSE publish failed", "event_id", point.EventID, "error", err)
 	}
 	if service.alertPublisher != nil {
-		for _, alert := range domain.BuildFleetAlerts(point) {
+		policy := domain.DefaultAlertPolicy()
+		if service.alertPolicy != nil {
+			currentPolicy, policyErr := service.alertPolicy.AlertPolicy(ctx)
+			if policyErr != nil {
+				service.logger.Warn("alert policy read failed", "error", policyErr)
+			} else {
+				policy = currentPolicy
+			}
+		}
+		for _, alert := range domain.BuildFleetAlertsWithPolicy(point, policy) {
 			if err := service.alertPublisher.PublishAlert(ctx, alert); err != nil {
 				service.logger.Warn("fleet alert publish failed",
 					"alert_id", alert.ID,

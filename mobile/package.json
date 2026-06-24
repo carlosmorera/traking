@@ -6,7 +6,8 @@
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "rm -rf build/tests && tsc --ignoreConfig src/services/syncWorker.ts src/services/backgroundTelemetryTask.ts src/ports/telemetryQueue.ts src/ports/telemetryTransport.ts src/ports/deviceIdentity.ts src/ports/backgroundTelemetry.ts src/adapters/deviceIdentity.ts src/domain/telemetry.ts src/domain/locationQuality.ts src/domain/telemetryEndpoint.ts --outDir build/tests --module commonjs --target es2020 --skipLibCheck --esModuleInterop --experimentalDecorators --useDefineForClassFields false && node --test tests/unit/*.test.cjs"
   },
   "dependencies": {
     "@nozbe/watermelondb": "^0.28.0",

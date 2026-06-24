@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/carlos/fleet-monitoring/backend/internal/domain"
+	"github.com/carlos/fleet-monitoring/backend/internal/ports"
 )
 
 type repositoryStub struct {
@@ -39,6 +40,22 @@ func (repository *repositoryStub) PreviousByVehicle(context.Context, string, tim
 }
 
 func (repository *repositoryStub) LatestFleet(context.Context, int) ([]domain.TelemetryPoint, error) {
+	return nil, repository.latestErr
+}
+
+func (repository *repositoryStub) StoppedVehicles(context.Context, time.Duration) ([]ports.StoppedVehicle, error) {
+	return nil, repository.latestErr
+}
+
+func (repository *repositoryStub) FleetAnalyticsSummary(context.Context, int) ([]ports.FleetAnalyticsSummary, error) {
+	return nil, repository.latestErr
+}
+
+func (repository *repositoryStub) SpeedingVehicles(context.Context, float64, int) ([]ports.SpeedingVehicle, error) {
+	return nil, repository.latestErr
+}
+
+func (repository *repositoryStub) LowSpeedVehicles(context.Context, float64, int) ([]ports.SpeedingVehicle, error) {
 	return nil, repository.latestErr
 }
 
@@ -82,5 +99,24 @@ func TestTelemetryRepositoryNotFoundDoesNotOpenReadBreaker(t *testing.T) {
 	}
 	if repository.readBreaker.State() != "closed" {
 		t.Fatalf("expected read breaker closed, got %s", repository.readBreaker.State())
+	}
+}
+
+func TestTelemetryIdentityConflictDoesNotOpenWriteBreaker(t *testing.T) {
+	inner := &repositoryStub{saveErr: domain.ErrTelemetryIdentityConflict}
+	repository := NewTelemetryRepository(inner)
+
+	for attempt := 0; attempt < 10; attempt++ {
+		_, err := repository.PersistWithAnalytics(
+			context.Background(),
+			domain.TelemetryPoint{},
+			domain.TelemetryAnalyticsEvent{},
+		)
+		if !errors.Is(err, domain.ErrTelemetryIdentityConflict) {
+			t.Fatalf("expected identity conflict, got %v", err)
+		}
+	}
+	if repository.writeBreaker.State() != "closed" {
+		t.Fatalf("expected write breaker closed, got %s", repository.writeBreaker.State())
 	}
 }

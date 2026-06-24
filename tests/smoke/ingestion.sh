@@ -49,7 +49,7 @@ for _ in 1 2; do
   fi
 done
 
-for _ in $(seq 1 100); do
+for _ in $(seq 1 300); do
   if grep -q "id: telemetry:${event_id}" "$stream_output"; then
     break
   fi

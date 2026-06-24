@@ -6,9 +6,12 @@ import type {
 
 type QueueObserver = (pendingCount: number) => void;
 
+const BATCH_SIZE = 100;
+
 export class TelemetrySyncWorker {
   private timer?: ReturnType<typeof setInterval>;
   private running = false;
+  private rerunRequested = false;
 
   constructor(
     private readonly queue: TelemetryQueuePort,
@@ -19,19 +22,47 @@ export class TelemetrySyncWorker {
   start(observer: QueueObserver) {
     const tick = () => void this.flushOnce(observer);
     this.timer = setInterval(tick, 15000);
+    const unsubscribeConnectivity = this.connectivity.subscribe((online) => {
+      if (online) tick();
+    });
     tick();
     return () => {
       if (this.timer) clearInterval(this.timer);
+      this.timer = undefined;
+      unsubscribeConnectivity();
     };
   }
 
   async flushOnce(observer: QueueObserver = () => undefined): Promise<void> {
-    if (this.running) return;
+    if (this.running) {
+      this.rerunRequested = true;
+      return;
+    }
     this.running = true;
     try {
-      const items = await this.queue.pending(100);
-      observer(items.length);
-      if (items.length === 0 || !await this.connectivity.isOnline()) return;
+      do {
+        this.rerunRequested = false;
+        await this.drainPendingTelemetry(observer);
+      } while (this.rerunRequested);
+    } finally {
+      this.running = false;
+    }
+  }
+
+  private async drainPendingTelemetry(observer: QueueObserver): Promise<void> {
+    observer(await this.queue.countPending());
+    if (!await this.connectivity.isOnline()) return;
+
+    while (await this.connectivity.isOnline()) {
+      const beforeCount = await this.queue.countPending();
+      observer(beforeCount);
+      if (beforeCount === 0) return;
+
+      const items = await this.queue.pending(BATCH_SIZE);
+      if (items.length === 0) {
+        observer(0);
+        return;
+      }
 
       try {
         const acknowledgements = await this.transport.publishBatch(items);
@@ -39,10 +70,13 @@ export class TelemetrySyncWorker {
       } catch (error) {
         const message = error instanceof Error ? error.message : "telemetry transport failed";
         await this.queue.recordTransportFailure(items.map((item) => item.eventId), message);
+        observer(await this.queue.countPending());
+        return;
       }
-      observer(await this.queue.countPending());
-    } finally {
-      this.running = false;
+
+      const afterCount = await this.queue.countPending();
+      observer(afterCount);
+      if (afterCount === 0 || afterCount >= beforeCount) return;
     }
   }
 }

@@ -479,3 +479,151 @@ func (repository *TelemetryRepository) StoppedVehicles(ctx context.Context, mini
 	}
 	return vehicles, rows.Err()
 }
+
+func (repository *TelemetryRepository) FleetAnalyticsSummary(ctx context.Context, limit int) ([]ports.FleetAnalyticsSummary, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 20
+	}
+	rows, err := repository.pool.Query(ctx, `
+		SELECT
+			vehicle_id,
+			COUNT(*) AS events,
+			COALESCE(SUM(distance_meters), 0) AS distance_meters,
+			COALESCE(SUM(stopped_seconds), 0) AS stopped_seconds,
+			COALESCE(MAX(speed_kph), 0) AS max_speed_kph
+		FROM telemetry_analytics_outbox
+		GROUP BY vehicle_id
+		ORDER BY events DESC, vehicle_id ASC
+		LIMIT $1
+	`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	summaries := make([]ports.FleetAnalyticsSummary, 0)
+	for rows.Next() {
+		var summary ports.FleetAnalyticsSummary
+		if err := rows.Scan(
+			&summary.VehicleID,
+			&summary.Events,
+			&summary.DistanceMeters,
+			&summary.StoppedSeconds,
+			&summary.MaxSpeedKPH,
+		); err != nil {
+			return nil, err
+		}
+		summaries = append(summaries, summary)
+	}
+	return summaries, rows.Err()
+}
+
+func (repository *TelemetryRepository) SpeedingVehicles(
+	ctx context.Context,
+	minimumSpeedKPH float64,
+	limit int,
+) ([]ports.SpeedingVehicle, error) {
+	if minimumSpeedKPH <= 0 {
+		minimumSpeedKPH = 30
+	}
+	if limit <= 0 || limit > 100 {
+		limit = 20
+	}
+	rows, err := repository.pool.Query(ctx, `
+		SELECT DISTINCT ON (vehicle_id)
+			vehicle_id,
+			COALESCE(driver_id, '') AS driver_id,
+			latitude,
+			longitude,
+			speed_kph,
+			occurred_at,
+			event_id
+		FROM vehicle_telemetry
+		WHERE speed_kph > $1
+		ORDER BY vehicle_id, occurred_at DESC
+		LIMIT $2
+	`, minimumSpeedKPH, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	vehicles := make([]ports.SpeedingVehicle, 0)
+	for rows.Next() {
+		var vehicle ports.SpeedingVehicle
+		if err := rows.Scan(
+			&vehicle.VehicleID,
+			&vehicle.DriverID,
+			&vehicle.Latitude,
+			&vehicle.Longitude,
+			&vehicle.SpeedKPH,
+			&vehicle.OccurredAt,
+			&vehicle.EventID,
+		); err != nil {
+			return nil, err
+		}
+		vehicles = append(vehicles, vehicle)
+	}
+	return vehicles, rows.Err()
+}
+
+func (repository *TelemetryRepository) LowSpeedVehicles(
+	ctx context.Context,
+	maxSpeedKPH float64,
+	limit int,
+) ([]ports.SpeedingVehicle, error) {
+	if maxSpeedKPH <= 0 || maxSpeedKPH > 300 {
+		maxSpeedKPH = 10
+	}
+	if limit <= 0 || limit > 100 {
+		limit = 20
+	}
+	rows, err := repository.pool.Query(ctx, `
+		WITH latest AS (
+			SELECT DISTINCT ON (vehicle_id)
+				vehicle_id,
+				COALESCE(driver_id, '') AS driver_id,
+				latitude,
+				longitude,
+				speed_kph,
+				occurred_at,
+				event_id
+			FROM vehicle_telemetry
+			ORDER BY vehicle_id, occurred_at DESC
+		)
+		SELECT
+			vehicle_id,
+			driver_id,
+			latitude,
+			longitude,
+			speed_kph,
+			occurred_at,
+			event_id
+		FROM latest
+		WHERE speed_kph > 0 AND speed_kph < $1
+		ORDER BY speed_kph ASC, occurred_at DESC
+		LIMIT $2
+	`, maxSpeedKPH, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	vehicles := make([]ports.SpeedingVehicle, 0)
+	for rows.Next() {
+		var vehicle ports.SpeedingVehicle
+		if err := rows.Scan(
+			&vehicle.VehicleID,
+			&vehicle.DriverID,
+			&vehicle.Latitude,
+			&vehicle.Longitude,
+			&vehicle.SpeedKPH,
+			&vehicle.OccurredAt,
+			&vehicle.EventID,
+		); err != nil {
+			return nil, err
+		}
+		vehicles = append(vehicles, vehicle)
+	}
+	return vehicles, rows.Err()
+}

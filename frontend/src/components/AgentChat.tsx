@@ -58,6 +58,21 @@ export function AgentChat({ apiURL }: { apiURL: string }) {
           {answer.vehicles.map((vehicle) => (
             <span key={vehicle.vehicleId}>{vehicle.vehicleId}{vehicle.criticalZone ? ` · ${vehicle.criticalZone}` : ""}</span>
           ))}
+          {answer.analytics?.map((summary) => (
+            <span key={summary.vehicleId}>
+              {summary.vehicleId} · {summary.events} eventos · {summary.distanceMeters.toFixed(2)} m · {summary.stoppedSeconds.toFixed(1)} s detenido
+            </span>
+          ))}
+          {answer.speeding?.map((vehicle) => (
+            <span key={vehicle.eventId}>
+              {vehicle.vehicleId} · {vehicle.speedKph.toFixed(1)} km/h · {new Date(vehicle.occurredAt).toLocaleTimeString()}
+            </span>
+          ))}
+          {answer.lowSpeed?.map((vehicle) => (
+            <span key={vehicle.eventId}>
+              {vehicle.vehicleId} · {vehicle.speedKph.toFixed(1)} km/h · {new Date(vehicle.occurredAt).toLocaleTimeString()}
+            </span>
+          ))}
         </div>
       ) : null}
     </section>

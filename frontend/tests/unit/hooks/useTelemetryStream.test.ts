@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { FleetAlert, TelemetryPoint } from "../lib/types";
-import { initialTelemetryState, telemetryReducer } from "./useTelemetryStream";
+import type { FleetAlert, TelemetryPoint } from "../../../src/lib/types";
+import { initialTelemetryState, telemetryReducer } from "../../../src/hooks/useTelemetryStream";
 
 function point(vehicleId: string, occurredAt: string): TelemetryPoint {
   return {

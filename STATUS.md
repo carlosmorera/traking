@@ -1,6 +1,6 @@
 # Estado del proyecto: Fleet Monitoring Platform
 
-Ultima actualizacion: 2026-06-22
+Ultima actualizacion: 2026-06-23
 
 ## Convenciones
 
@@ -11,12 +11,11 @@ Ultima actualizacion: 2026-06-22
 
 ## Estado general
 
-El proyecto es un MVP funcional con backend, portal web, persistencia de series de
-tiempo, Kafka, Druid y aplicacion movil offline-first. El flujo critico P0 ya usa
-Kafka como frontera asincrona, persiste con idempotencia atomica, conserva la
-analitica en un outbox transaccional y cuenta con un smoke test reproducible.
-Las dependencias vulnerables moderadas, infraestructura y entregables aun
-impiden considerar terminada la prueba tecnica.
+El proyecto es un MVP funcional con backend, portal web, persistencia de series
+de tiempo, Kafka, Druid y aplicacion movil offline-first. Los requisitos
+funcionales y técnicos del PDF están implementados y fueron revalidados el
+2026-06-22. El cierre del entregable aún requiere publicar los commits locales y
+grabar/subir el video no listado de 5 a 10 minutos.
 
 Objetivo de cierre: prueba tecnica solida, reproducible localmente, con LLM
 opcional, infraestructura AWS validable sin `terraform apply` y entregables
@@ -38,18 +37,52 @@ documentados.
   - 4 pruebas Vitest sobre mezcla SSE/REST, reconexion, deduplicacion de alertas
     y errores HTTP del agente.
 - [x] `cd mobile && npm run typecheck`
+- [x] `cd mobile && npm test`
+  - El worker conserva datos offline, sincroniza al reconectar, aplica
+    acknowledgements parciales y registra fallos de transporte.
 - [x] `terraform fmt -check -recursive infra/aws`
+- [x] `terraform validate` y `tflint --recursive`
 - [x] TimescaleDB y Kafka levantan con healthcheck saludable.
 - [x] Backend responde `GET /healthz`.
 - [x] Frontend responde en `http://localhost:3000`.
 - [x] `make smoke` valida HTTP -> Kafka -> TimescaleDB -> SSE y supresion de
   duplicados.
+- [x] `make functional` valida app móvil -> bulk HTTP -> Kafka -> TimescaleDB
+  -> SSE de telemetría/alerta -> portal Next.js compilado para producción.
+- [x] `make realtime-simulation` valida una jornada operativa simulada:
+  3 posiciones offline, reconexión bulk, 4 posiciones en vivo, 2 alertas,
+  7 eventos únicos, cero duplicados y estado final detenido en el tablero.
+- [x] Portal tabla→mapa revalidado con cinco vehículos el 2026-06-23:
+  - Cinco filas produjeron cinco features de mapa.
+  - Tres vehículos con coordenadas idénticas se separaron visualmente.
+  - Seleccionar `veh-map-2` resaltó su fila y mostró su identidad en el mapa.
+  - Los datos temporales se eliminaron; telemetría, dedup y outbox quedaron en
+    cero y el portal muestra `0 vehículos en mapa`.
+- [x] Mi A2 Lite Android 10/API 29 revalidado físicamente el 2026-06-23:
+  - APK release compilada e instalada con `vehicleId=mi-a2-lite-physical`.
+  - Captura manual online persistida y visible por SSE/snapshot.
+  - Dos puntos conservaron cola `2` con Wi-Fi/datos apagados y tras reiniciar
+    el proceso; al reconectar la cola volvió a `0`.
+  - Captura background se restauró tras `force-stop`/relanzamiento mediante
+    `LocationTaskService` foreground y publicó un nuevo punto.
+  - Druid procesó 13 eventos físicos con lag 0; no hubo crashes Android.
+  - La prueba detectó y corrigió retry DLQ, clasificación del circuit breaker e
+    identidad determinista para muestras GPS repetidas.
+  - Calidad GPS degradable y revalidada: `precise` hasta 25 m, `approximate`
+    entre 25 y 100 m y rechazo únicamente sobre 100 m o sin coordenada.
+    Background obtuvo fixes de 64.10 a 68.83 m que llegaron a TimescaleDB y al
+    snapshot API con `locationQuality=approximate`; la cola local quedó en cero.
 - [x] Mensajes Kafka malformados se verificaron en
   `vehicle.telemetry.dlq.v1` con causa, offset y payload.
 - [x] Druid inicia con el perfil `analytics`; los seis servicios permanecieron
   estables y el supervisor analitico proceso el tópico con lag 0.
 - [x] k6 se ejecuta mediante una imagen Docker fijada por digest.
-- [x] Repositorio Git inicializado con remoto `origin` e historial de commits.
+- [x] Carga revalidada con 200 VUs/2 min: 23,800 solicitudes, p95 20.48 ms,
+  0% fallos inesperados, Kafka lag 0 y 20,360 `eventId` únicos persistidos.
+- [~] Repositorio público con historial estructurado.
+  - `https://github.com/carlosmorera/traking` es público.
+  - `origin/master` permanece en `cc6c3b2`; falta publicar commits y cambios
+    locales posteriores.
 - [!] Auditoria npm:
   - Frontend: 2 vulnerabilidades moderadas.
   - Mobile: 12 vulnerabilidades moderadas, 0 altas y 0 criticas.
@@ -143,7 +176,7 @@ documentados.
 - [x] Ejecutar carga de 200 vehiculos durante 2 minutos.
   - Criterio: p95 menor a 750 ms, sin perdida de eventos validos y una fila por
     `eventId`.
-  - Evidencia: 23,800 solicitudes, 197.30 req/s, p95 18.06 ms, 0% fallos
+  - Evidencia: 23,800 solicitudes, 196.94 req/s, p95 20.48 ms, 0% fallos
     inesperados, lag Kafka 0 y 0 `eventId` duplicados.
 
 ## P1 - Capacidades completas de la prueba
@@ -258,13 +291,14 @@ documentados.
     activa `none`, captura local con cola `1`, cierre y relanzamiento conservando
     el evento y restaurando `LocationTaskService`, salida de modo avion y
     resincronizacion automatica hasta cola `0`.
-  - Persistencia: TimescaleDB termino con 8 eventos y 8 `eventId` distintos para
-    `driver-device`; se verificaron capturas manuales y background con la misma
-    identidad persistente de dispositivo.
+  - Revalidacion 2026-06-22: instalación limpia de la APK release, captura
+    online y ciclo modo avión/reinicio/reconexión; TimescaleDB terminó con 2
+    eventos y 2 `eventId` distintos para `driver-device`.
   - Hallazgos corregidos: permiso `RECEIVE_BOOT_COMPLETED`, transformacion Babel
     de modelos WatermelonDB, estado inicial de UI, timeout GPS con respaldo a la
-    ultima ubicacion, contador local inmediato y reanudacion idempotente del
-    servicio de ubicacion despues de reiniciar la aplicacion.
+    ultima ubicacion, contador local inmediato, reanudacion idempotente del
+    servicio de ubicacion y política Android de red que permite HTTP solo para
+    `localhost` durante validación física.
   - Validacion: `npm run typecheck`, `assembleRelease` y revision de logcat sin
     errores fatales, de WatermelonDB o de la tarea background.
 - [x] Generar artefacto Android mediante CI/Fastlane.
@@ -273,7 +307,7 @@ documentados.
   - Evidencia: `bundle exec fastlane android build_release` ejecutó Expo
     prebuild y `assembleRelease` sobre arm64-v8a, generó
     `build/artifacts/fleet-driver-release.apk` de 26 MB y finalizó correctamente.
-    SHA-256: `bd4c012657abd2d43d92626ee0dcefdcad0d39db4296037e98e8a2357a7bc4cc`.
+    SHA-256 revalidado: `1e99ad1d4da7bcf1c84bf2d33b46b4bdcc4aaecb3ba7a4e6a1877dbffb241e48`.
 
 ## P2 - Infraestructura y entrega
 
@@ -307,11 +341,24 @@ documentados.
 
 - [x] Inicializar repositorio Git.
 - [x] Crear historial de commits estructurado durante la implementacion.
-- [ ] Completar README con arquitectura, contratos, ejecucion y limitaciones.
-- [ ] Ampliar auditoria de IA con evidencia de decisiones.
-- [ ] Agregar `make demo` y smoke test reproducible.
-- [ ] Documentar resultados de carga y matriz de requisitos del PDF.
-- [ ] Preparar guion de sustentacion de 5 a 10 minutos.
+- [x] Completar README con arquitectura, contratos, ejecucion y limitaciones.
+  - Evidencia: arquitectura del flujo, componentes, contrato de telemetría,
+    API, configuración, pruebas, IaC, CI/CD y deuda de producción documentados.
+- [x] Ampliar auditoria de IA con evidencia de decisiones.
+  - Evidencia: `docs/ai-audit.md` traza riesgos, mitigaciones, flujo seguro,
+    pruebas adversariales y límites aceptados.
+- [x] Agregar `make demo` y smoke test reproducible.
+  - Evidencia: `DEMO_HOLD=0 make demo` levantó dependencias, aplicó las cuatro
+    migraciones, inició API/portal y validó HTTP -> Kafka -> TimescaleDB -> SSE.
+- [x] Documentar resultados de carga y matriz de requisitos del PDF.
+  - Evidencia: `docs/load-test-results.md` incluye métricas, criterios y
+    reproducción; `docs/requirements-matrix.md` enlaza cada requisito de las
+    páginas 1–4 del PDF con código, pruebas y estado.
+- [x] Preparar guion de sustentacion de 5 a 10 minutos.
+  - Evidencia: `docs/presentation-script.md` define una demostración de nueve
+    minutos con arquitectura, portal, mobile, IA, carga, IaC y límites.
+- [ ] Grabar y publicar el video no listado.
+- [ ] Confirmar commits finales y sincronizar `origin/master`.
 
 ## Decisiones
 

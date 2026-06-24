@@ -7,6 +7,8 @@ node_modules/
 .next/
 dist/
 .expo/
+coverage/
+frontend/coverage/
 
 # Go
 bin/

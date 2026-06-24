@@ -219,6 +219,38 @@ func TestTelemetryProcessorPublishesTypedAlertsAfterInsert(t *testing.T) {
 	}
 }
 
+func TestTelemetryProcessorUsesConfiguredAlertPolicy(t *testing.T) {
+	point := validTelemetry()
+	point.SpeedKPH = 35
+	alerts := &fakeAlertPublisher{}
+	policy := NewAlertPolicyService(domain.AlertPolicy{SpeedLimitKPH: 40})
+	processor := NewTelemetryProcessor(
+		&fakeIdempotentRepository{inserted: true},
+		&fakeRealtimePublisher{},
+		slog.New(slog.NewTextHandler(io.Discard, nil)),
+	).WithAlerts(alerts).WithAlertPolicy(policy)
+
+	inserted, err := processor.Process(context.Background(), point)
+	if err != nil {
+		t.Fatalf("Process returned error: %v", err)
+	}
+	if !inserted || len(alerts.alerts) != 0 {
+		t.Fatalf("expected no alert with speed limit 40, inserted=%v alerts=%d", inserted, len(alerts.alerts))
+	}
+
+	if _, err := policy.UpdateAlertPolicy(context.Background(), domain.AlertPolicy{SpeedLimitKPH: 30}); err != nil {
+		t.Fatalf("UpdateAlertPolicy returned error: %v", err)
+	}
+	point.EventID = "evt-2"
+	inserted, err = processor.Process(context.Background(), point)
+	if err != nil {
+		t.Fatalf("Process returned error after policy update: %v", err)
+	}
+	if !inserted || len(alerts.alerts) != 1 || alerts.alerts[0].Type != domain.AlertTypeSpeeding {
+		t.Fatalf("expected speeding alert with speed limit 30, inserted=%v alerts=%#v", inserted, alerts.alerts)
+	}
+}
+
 func TestTelemetryProcessorDoesNotPublishAlertsForDuplicate(t *testing.T) {
 	alerts := &fakeAlertPublisher{}
 	processor := NewTelemetryProcessor(

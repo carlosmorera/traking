@@ -66,6 +66,26 @@ func (stub readinessStub) Check(context.Context) ports.ReadinessReport {
 	return stub.report
 }
 
+type alertPolicyStub struct {
+	policy domain.AlertPolicy
+	err    error
+}
+
+func (stub *alertPolicyStub) AlertPolicy(context.Context) (domain.AlertPolicy, error) {
+	return stub.policy, stub.err
+}
+
+func (stub *alertPolicyStub) UpdateAlertPolicy(_ context.Context, policy domain.AlertPolicy) (domain.AlertPolicy, error) {
+	if stub.err != nil {
+		return domain.AlertPolicy{}, stub.err
+	}
+	if err := policy.Validate(); err != nil {
+		return domain.AlertPolicy{}, err
+	}
+	stub.policy = policy
+	return policy, nil
+}
+
 func TestClassifyError(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -144,6 +164,47 @@ func TestReadyReturnsServiceUnavailableWithReport(t *testing.T) {
 	}
 	if report.Status != "not_ready" || report.Dependencies[1].Ready {
 		t.Fatalf("unexpected readiness report: %#v", report)
+	}
+}
+
+func TestAlertPolicyEndpointsReadAndUpdateSpeedLimit(t *testing.T) {
+	policy := &alertPolicyStub{policy: domain.AlertPolicy{SpeedLimitKPH: 30}}
+	handler := telemetryHandler{alertPolicy: policy}
+
+	getResponse := httptest.NewRecorder()
+	handler.getAlertPolicy(getResponse, httptest.NewRequest(http.MethodGet, "/api/v1/settings/alert-policy", nil))
+	if getResponse.Code != http.StatusOK {
+		t.Fatalf("expected GET 200, got %d", getResponse.Code)
+	}
+
+	putResponse := httptest.NewRecorder()
+	handler.updateAlertPolicy(
+		putResponse,
+		httptest.NewRequest(http.MethodPut, "/api/v1/settings/alert-policy", bytes.NewBufferString(`{"speedLimitKph":45}`)),
+	)
+	if putResponse.Code != http.StatusOK {
+		t.Fatalf("expected PUT 200, got %d", putResponse.Code)
+	}
+	var body alertPolicyResponse
+	if err := json.NewDecoder(putResponse.Body).Decode(&body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if body.SpeedLimitKPH != 45 || policy.policy.SpeedLimitKPH != 45 {
+		t.Fatalf("expected speed limit 45, got body=%#v policy=%#v", body, policy.policy)
+	}
+}
+
+func TestAlertPolicyEndpointRejectsInvalidSpeedLimit(t *testing.T) {
+	handler := telemetryHandler{alertPolicy: &alertPolicyStub{policy: domain.DefaultAlertPolicy()}}
+	response := httptest.NewRecorder()
+
+	handler.updateAlertPolicy(
+		response,
+		httptest.NewRequest(http.MethodPut, "/api/v1/settings/alert-policy", bytes.NewBufferString(`{"speedLimitKph":0}`)),
+	)
+
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d", response.Code)
 	}
 }
 

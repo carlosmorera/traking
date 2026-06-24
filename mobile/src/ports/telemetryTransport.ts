@@ -9,4 +9,5 @@ export interface TelemetryTransportPort {
 
 export interface ConnectivityPort {
   isOnline(): Promise<boolean>;
+  subscribe(listener: (online: boolean) => void): () => void;
 }

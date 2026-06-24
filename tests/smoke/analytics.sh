@@ -43,14 +43,17 @@ query="$(
 
 result="[]"
 for _ in $(seq 1 60); do
-  result="$(
+  if candidate="$(
     jq -n --arg query "$query" '{query:$query,resultFormat:"object"}' |
       curl -fsS -X POST "${druid_url}/druid/v2/sql" \
         -H "content-type: application/json" \
-        --data-binary @-
-  )"
-  if [[ "$(jq -r '.[0].events // 0' <<<"$result")" == "2" ]]; then
-    break
+        --data-binary @- 2>/dev/null
+  )"; then
+    result="$candidate"
+    if events="$(jq -er '.[0].events // 0' <<<"$result" 2>/dev/null)" &&
+      [[ "$events" == "2" ]]; then
+      break
+    fi
   fi
   sleep 2
 done

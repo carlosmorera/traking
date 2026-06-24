@@ -21,14 +21,22 @@ type ConsumerConfig struct {
 	GroupID string
 }
 
+type messageReader interface {
+	FetchMessage(context.Context) (kafka.Message, error)
+	CommitMessages(context.Context, ...kafka.Message) error
+	Close() error
+}
+
 type TelemetryConsumer struct {
-	reader              *kafka.Reader
-	processor           ports.TelemetryProcessUseCase
-	deadLetterPublisher ports.DeadLetterPublisher
-	logger              *slog.Logger
-	running             atomic.Bool
-	healthMu            sync.RWMutex
-	lastRunError        error
+	reader               messageReader
+	processor            ports.TelemetryProcessUseCase
+	deadLetterPublisher  ports.DeadLetterPublisher
+	logger               *slog.Logger
+	fetchRetryDelay      time.Duration
+	deadLetterRetryDelay time.Duration
+	running              atomic.Bool
+	healthMu             sync.RWMutex
+	lastRunError         error
 }
 
 func NewTelemetryConsumer(
@@ -46,9 +54,11 @@ func NewTelemetryConsumer(
 			MinBytes:       1,
 			MaxBytes:       10e6,
 		}),
-		processor:           processor,
-		deadLetterPublisher: deadLetterPublisher,
-		logger:              logger,
+		processor:            processor,
+		deadLetterPublisher:  deadLetterPublisher,
+		logger:               logger,
+		fetchRetryDelay:      250 * time.Millisecond,
+		deadLetterRetryDelay: 250 * time.Millisecond,
 	}
 }
 
@@ -86,7 +96,18 @@ func (consumer *TelemetryConsumer) Run(ctx context.Context) (runErr error) {
 	for {
 		message, err := consumer.reader.FetchMessage(ctx)
 		if err != nil {
-			return err
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			consumer.logger.Warn("kafka fetch failed; retrying", "error", err)
+			timer := time.NewTimer(consumer.fetchRetryDelay)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return ctx.Err()
+			case <-timer.C:
+				continue
+			}
 		}
 		var event telemetryEvent
 		if err := json.Unmarshal(message.Value, &event); err != nil {
@@ -143,7 +164,7 @@ func (consumer *TelemetryConsumer) deadLetter(ctx context.Context, message kafka
 		"offset", message.Offset,
 		"error", cause,
 	)
-	return consumer.deadLetterPublisher.PublishDeadLetter(ctx, ports.DeadLetter{
+	deadLetter := ports.DeadLetter{
 		SourceTopic:     message.Topic,
 		SourcePartition: message.Partition,
 		SourceOffset:    message.Offset,
@@ -151,7 +172,29 @@ func (consumer *TelemetryConsumer) deadLetter(ctx context.Context, message kafka
 		Payload:         message.Value,
 		Cause:           cause.Error(),
 		FailedAt:        time.Now().UTC(),
-	})
+	}
+	var publishErr error
+	for attempt := 0; attempt < 5; attempt++ {
+		publishErr = consumer.deadLetterPublisher.PublishDeadLetter(ctx, deadLetter)
+		if publishErr == nil {
+			return nil
+		}
+		consumer.logger.Warn("dead letter publish failed; retrying",
+			"topic", message.Topic,
+			"partition", message.Partition,
+			"offset", message.Offset,
+			"attempt", attempt+1,
+			"error", publishErr,
+		)
+		timer := time.NewTimer(consumer.deadLetterRetryDelay * time.Duration(attempt+1))
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
+	return publishErr
 }
 
 func isPermanent(err error) bool {

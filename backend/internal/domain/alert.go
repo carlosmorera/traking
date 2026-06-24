@@ -29,12 +29,41 @@ type FleetAlert struct {
 	TelemetryID string
 }
 
+const DefaultSpeedLimitKPH = 30
+
+type AlertPolicy struct {
+	SpeedLimitKPH float64
+}
+
+func DefaultAlertPolicy() AlertPolicy {
+	return AlertPolicy{SpeedLimitKPH: DefaultSpeedLimitKPH}
+}
+
+func (policy AlertPolicy) Normalize() AlertPolicy {
+	if policy.SpeedLimitKPH <= 0 {
+		policy.SpeedLimitKPH = DefaultSpeedLimitKPH
+	}
+	return policy
+}
+
+func (policy AlertPolicy) Validate() error {
+	if policy.SpeedLimitKPH <= 0 || policy.SpeedLimitKPH > 300 {
+		return ErrInvalidSpeed
+	}
+	return nil
+}
+
 // BuildFleetAlerts evaluates rules that are valid from a single persisted
 // telemetry point. Stateful rules such as prolonged stops belong in a separate
 // detector because one zero-speed sample is not sufficient evidence.
 func BuildFleetAlerts(point TelemetryPoint) []FleetAlert {
+	return BuildFleetAlertsWithPolicy(point, DefaultAlertPolicy())
+}
+
+func BuildFleetAlertsWithPolicy(point TelemetryPoint, policy AlertPolicy) []FleetAlert {
+	policy = policy.Normalize()
 	alerts := make([]FleetAlert, 0, 2)
-	if point.SpeedKPH > 90 {
+	if point.SpeedKPH > policy.SpeedLimitKPH {
 		alerts = append(alerts, FleetAlert{
 			ID:          fmt.Sprintf("%s:%s", point.EventID, AlertTypeSpeeding),
 			Type:        AlertTypeSpeeding,

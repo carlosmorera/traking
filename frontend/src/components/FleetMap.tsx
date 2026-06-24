@@ -3,24 +3,10 @@
 import { LocateFixed, MapPin } from "lucide-react";
 import maplibregl, { GeoJSONSource, LngLatBoundsLike, Map as MapLibreMap } from "maplibre-gl";
 import { useEffect, useMemo, useRef } from "react";
+import { buildFleetFeatureCollection, featureForVehicle } from "../lib/fleetMap";
 import type { TelemetryPoint } from "../lib/types";
 
 const sourceId = "fleet-vehicles";
-
-function toFeatureCollection(vehicles: TelemetryPoint[]): GeoJSON.FeatureCollection<GeoJSON.Point> {
-  return {
-    type: "FeatureCollection",
-    features: vehicles.map((vehicle) => ({
-      type: "Feature",
-      geometry: { type: "Point", coordinates: [vehicle.longitude, vehicle.latitude] },
-      properties: {
-        vehicleId: vehicle.vehicleId,
-        speedKph: vehicle.speedKph,
-        state: vehicle.speedKph <= 1 ? "idle" : "moving"
-      }
-    }))
-  };
-}
 
 function boundsFor(vehicles: TelemetryPoint[]): LngLatBoundsLike | null {
   if (vehicles.length === 0) return null;
@@ -37,11 +23,25 @@ function boundsFor(vehicles: TelemetryPoint[]): LngLatBoundsLike | null {
   return [[minLongitude, minLatitude], [maxLongitude, maxLatitude]];
 }
 
-export function FleetMap({ vehicles }: { vehicles: TelemetryPoint[] }) {
+type FleetMapProps = {
+  vehicles: TelemetryPoint[];
+  selectedVehicleId?: string;
+  onSelectVehicle: (vehicleId: string) => void;
+};
+
+export function FleetMap({
+  vehicles,
+  selectedVehicleId,
+  onSelectVehicle
+}: FleetMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
+  const popupRef = useRef<maplibregl.Popup | null>(null);
   const fittedRef = useRef(false);
-  const collection = useMemo(() => toFeatureCollection(vehicles), [vehicles]);
+  const collection = useMemo(
+    () => buildFleetFeatureCollection(vehicles, selectedVehicleId),
+    [vehicles, selectedVehicleId]
+  );
   const collectionRef = useRef(collection);
   const vehiclesRef = useRef(vehicles);
   collectionRef.current = collection;
@@ -84,9 +84,14 @@ export function FleetMap({ vehicles }: { vehicles: TelemetryPoint[] }) {
         source: sourceId,
         paint: {
           "circle-radius": ["case", ["==", ["get", "state"], "idle"], 7, 6],
-          "circle-color": ["case", ["==", ["get", "state"], "idle"], "#b42318", "#2563eb"],
-          "circle-stroke-width": 2,
-          "circle-stroke-color": "#ffffff"
+          "circle-color": [
+            "case",
+            ["==", ["get", "selected"], true], "#f59e0b",
+            ["==", ["get", "state"], "idle"], "#b42318",
+            "#2563eb"
+          ],
+          "circle-stroke-width": ["case", ["==", ["get", "selected"], true], 5, 2],
+          "circle-stroke-color": ["case", ["==", ["get", "selected"], true], "#111827", "#ffffff"]
         }
       });
       map.on("click", "fleet-points", (event) => {
@@ -94,17 +99,7 @@ export function FleetMap({ vehicles }: { vehicles: TelemetryPoint[] }) {
         const coordinates = feature?.geometry.type === "Point" ? feature.geometry.coordinates : null;
         if (!feature || !coordinates) return;
         const vehicleId = String(feature.properties?.vehicleId ?? "");
-        const speedKph = Number(feature.properties?.speedKph ?? 0);
-        const content = document.createElement("div");
-        const identifier = document.createElement("strong");
-        const speed = document.createElement("span");
-        identifier.textContent = vehicleId;
-        speed.textContent = `${speedKph.toFixed(1)} km/h`;
-        content.append(identifier, speed);
-        new maplibregl.Popup({ closeButton: false, offset: 10 })
-          .setLngLat([coordinates[0], coordinates[1]])
-          .setDOMContent(content)
-          .addTo(map);
+        onSelectVehicle(vehicleId);
       });
       map.on("mouseenter", "fleet-points", () => { map.getCanvas().style.cursor = "pointer"; });
       map.on("mouseleave", "fleet-points", () => { map.getCanvas().style.cursor = ""; });
@@ -115,6 +110,7 @@ export function FleetMap({ vehicles }: { vehicles: TelemetryPoint[] }) {
     });
 
     return () => {
+      popupRef.current?.remove();
       map.remove();
       mapRef.current = null;
       fittedRef.current = false;
@@ -131,6 +127,33 @@ export function FleetMap({ vehicles }: { vehicles: TelemetryPoint[] }) {
     }
   }, [collection, vehicles]);
 
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map?.isStyleLoaded() || !selectedVehicleId) {
+      popupRef.current?.remove();
+      popupRef.current = null;
+      return;
+    }
+    const feature = featureForVehicle(collection, selectedVehicleId);
+    const vehicle = vehicles.find((item) => item.vehicleId === selectedVehicleId);
+    if (!feature || !vehicle) return;
+    const [longitude, latitude] = feature.geometry.coordinates;
+    const content = document.createElement("div");
+    const identifier = document.createElement("strong");
+    const speed = document.createElement("span");
+    const coordinates = document.createElement("span");
+    identifier.textContent = vehicle.vehicleId;
+    speed.textContent = `${vehicle.speedKph.toFixed(1)} km/h`;
+    coordinates.textContent = `${vehicle.latitude.toFixed(6)}, ${vehicle.longitude.toFixed(6)}`;
+    content.append(identifier, speed, coordinates);
+    popupRef.current?.remove();
+    popupRef.current = new maplibregl.Popup({ closeButton: false, offset: 14 })
+      .setLngLat([longitude, latitude])
+      .setDOMContent(content)
+      .addTo(map);
+    map.easeTo({ center: [longitude, latitude], zoom: Math.max(map.getZoom(), 15), duration: 500 });
+  }, [collection, selectedVehicleId, vehicles]);
+
   return (
     <section className="panel map-panel">
       <div className="section-title map-title">
@@ -139,6 +162,11 @@ export function FleetMap({ vehicles }: { vehicles: TelemetryPoint[] }) {
           <LocateFixed size={17} aria-hidden />
         </button>
       </div>
+      {selectedVehicleId ? (
+        <p className="map-selection">Vehículo seleccionado: <strong>{selectedVehicleId}</strong></p>
+      ) : (
+        <p className="map-selection">{vehicles.length} vehículos en mapa</p>
+      )}
       <div ref={containerRef} className="map-surface" aria-label="Mapa geográfico de la flota" />
     </section>
   );

@@ -21,11 +21,12 @@ export class ExpoBackgroundLocationCapture implements BackgroundLocationCaptureP
     }
 
     await Location.startLocationUpdatesAsync(BACKGROUND_LOCATION_TASK, {
-      accuracy: Location.Accuracy.Balanced,
-      distanceInterval: 25,
-      timeInterval: 15_000,
-      deferredUpdatesDistance: 100,
-      deferredUpdatesInterval: 60_000,
+      accuracy: Location.Accuracy.BestForNavigation,
+      distanceInterval: 10,
+      timeInterval: 5_000,
+      deferredUpdatesDistance: 0,
+      deferredUpdatesInterval: 0,
+      mayShowUserSettingsDialog: true,
       activityType: Location.ActivityType.AutomotiveNavigation,
       pausesUpdatesAutomatically: false,
       showsBackgroundLocationIndicator: true,

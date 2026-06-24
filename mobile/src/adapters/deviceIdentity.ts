@@ -37,16 +37,20 @@ export class WatermelonDeviceIdentity implements DeviceIdentityPort {
 
 export class StableEventIdGenerator implements EventIdGeneratorPort {
   generate(deviceId: string, occurredAt: string): string {
-    return createIdentifier(`evt-${deviceId}-${occurredAt}`);
+    return `evt-${hashIdentifier(`${deviceId}|${occurredAt}`)}`;
   }
 }
 
 function createIdentifier(seed: string): string {
   const entropy = `${seed}|${Date.now()}|${Math.random()}`;
+  return `${seed.split("-")[0]}-${Date.now().toString(36)}-${hashIdentifier(entropy)}`;
+}
+
+function hashIdentifier(value: string): string {
   let hash = 2166136261;
-  for (let index = 0; index < entropy.length; index += 1) {
-    hash ^= entropy.charCodeAt(index);
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
     hash = Math.imul(hash, 16777619);
   }
-  return `${seed.split("-")[0]}-${Date.now().toString(36)}-${(hash >>> 0).toString(36)}`;
+  return (hash >>> 0).toString(36);
 }

@@ -4,6 +4,7 @@ import type {
   BackgroundTelemetryTaskPort
 } from "../ports/backgroundTelemetry";
 import type { TelemetrySyncWorker } from "./syncWorker";
+import { locationQuality } from "../domain/locationQuality";
 
 export class QueueingBackgroundTelemetryTask implements BackgroundTelemetryTaskPort {
   constructor(
@@ -13,7 +14,10 @@ export class QueueingBackgroundTelemetryTask implements BackgroundTelemetryTaskP
   ) {}
 
   async process(samples: BackgroundLocationSample[]): Promise<void> {
-    for (const sample of samples) {
+    const deliverableSamples = samples.filter((sample) =>
+      locationQuality(sample.accuracyMeters ?? null) !== "unusable"
+    );
+    for (const sample of deliverableSamples) {
       await this.queue.enqueue({
         vehicleId: this.vehicleId,
         occurredAt: sample.occurredAt,
@@ -24,7 +28,8 @@ export class QueueingBackgroundTelemetryTask implements BackgroundTelemetryTaskP
         ignitionOn: true,
         source: "driver-mobile-background",
         metadata: {
-          accuracyMeters: String(sample.accuracyMeters ?? "")
+          accuracyMeters: String(sample.accuracyMeters ?? ""),
+          locationQuality: locationQuality(sample.accuracyMeters ?? null)
         }
       });
     }
@@ -32,6 +37,8 @@ export class QueueingBackgroundTelemetryTask implements BackgroundTelemetryTaskP
     // The OS wake-up window is finite. Perform one bounded batch attempt after
     // every sample is durable; failures remain in WatermelonDB for foreground
     // or future background retries.
-    await this.syncWorker.flushOnce();
+    if (deliverableSamples.length > 0) {
+      await this.syncWorker.flushOnce();
+    }
   }
 }

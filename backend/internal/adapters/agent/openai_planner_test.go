@@ -45,6 +45,48 @@ func TestOpenAIPlannerReturnsTypedPlan(t *testing.T) {
 	}
 }
 
+func TestOpenAIPlannerReturnsAnalyticsPlan(t *testing.T) {
+	planner := NewOpenAIPlanner(modelStub{
+		response: `{"intent":"fleet_analytics_summary","minimumStoppedMinutes":0,"criticalOnly":false}`,
+	})
+
+	plan, err := planner.Plan(context.Background(), "distancia recorrida por vehiculo")
+	if err != nil {
+		t.Fatalf("Plan returned error: %v", err)
+	}
+	if plan.Intent != ports.AgentIntentFleetAnalyticsSummary {
+		t.Fatalf("unexpected plan: %#v", plan)
+	}
+}
+
+func TestOpenAIPlannerReturnsSpeedingPlan(t *testing.T) {
+	planner := NewOpenAIPlanner(modelStub{
+		response: `{"intent":"speeding_vehicles","minimumStoppedMinutes":0,"criticalOnly":false}`,
+	})
+
+	plan, err := planner.Plan(context.Background(), "vehiculos con exceso de velocidad")
+	if err != nil {
+		t.Fatalf("Plan returned error: %v", err)
+	}
+	if plan.Intent != ports.AgentIntentSpeedingVehicles {
+		t.Fatalf("unexpected plan: %#v", plan)
+	}
+}
+
+func TestOpenAIPlannerReturnsLowSpeedPlan(t *testing.T) {
+	planner := NewOpenAIPlanner(modelStub{
+		response: `{"intent":"low_speed_vehicles","minimumStoppedMinutes":0,"criticalOnly":false}`,
+	})
+
+	plan, err := planner.Plan(context.Background(), "vehiculos a menos de 10 km/h")
+	if err != nil {
+		t.Fatalf("Plan returned error: %v", err)
+	}
+	if plan.Intent != ports.AgentIntentLowSpeedVehicles {
+		t.Fatalf("unexpected plan: %#v", plan)
+	}
+}
+
 func TestOpenAIPlannerRejectsUnknownFieldsAndSQL(t *testing.T) {
 	planner := NewOpenAIPlanner(modelStub{
 		response: `{"intent":"stopped_vehicles","minimumStoppedMinutes":20,"criticalOnly":false,"sql":"DROP TABLE vehicle_telemetry"}`,

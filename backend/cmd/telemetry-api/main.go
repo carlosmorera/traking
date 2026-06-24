@@ -16,6 +16,7 @@ import (
 	"github.com/carlos/fleet-monitoring/backend/internal/adapters/resilient"
 	"github.com/carlos/fleet-monitoring/backend/internal/adapters/timescaledb"
 	"github.com/carlos/fleet-monitoring/backend/internal/application"
+	"github.com/carlos/fleet-monitoring/backend/internal/domain"
 	"github.com/carlos/fleet-monitoring/backend/internal/ports"
 	"github.com/tmc/langchaingo/llms/openai"
 )
@@ -53,9 +54,11 @@ func main() {
 		}
 	}()
 	commandService := application.NewTelemetryCommandService(producer)
+	alertPolicy := application.NewAlertPolicyService(domain.DefaultAlertPolicy())
 	processor := application.NewTelemetryProcessor(resilientRepository, hub, logger).
 		WithAnalytics(resilientRepository).
-		WithAlerts(hub)
+		WithAlerts(hub).
+		WithAlertPolicy(alertPolicy)
 	agent := newOperationalAgent(repository, logger)
 	consumer := kafka.NewTelemetryConsumer(kafka.ConsumerConfig{
 		Brokers: strings.Split(env("KAFKA_BROKERS", "localhost:9092"), ","),
@@ -66,7 +69,7 @@ func main() {
 	readiness := application.NewReadinessService(2*time.Second, repository, producer, consumer)
 
 	mux := http.NewServeMux()
-	httpadapter.RegisterRoutes(mux, commandService, resilientRepository, resilientRepository, agent, readiness, hub, logger)
+	httpadapter.RegisterRoutes(mux, commandService, resilientRepository, resilientRepository, agent, alertPolicy, readiness, hub, logger)
 
 	server := &http.Server{
 		Addr:              env("HTTP_ADDR", ":8080"),
@@ -154,7 +157,7 @@ func cors(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Access-Control-Allow-Headers", "content-type, last-event-id")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return

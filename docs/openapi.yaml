@@ -1,0 +1,673 @@
+openapi: 3.1.0
+info:
+  title: Fleet Monitoring Backend API
+  version: 0.1.0
+  description: >
+    API HTTP del backend de monitoreo de flotas. La ingesta publica eventos en
+    Kafka, el consumidor persiste en TimescaleDB y el portal consume snapshots,
+    SSE, alertas y consultas del agente operativo.
+servers:
+  - url: http://localhost:8080
+    description: Backend local
+tags:
+  - name: Health
+    description: Liveness y readiness de dependencias.
+  - name: Telemetry
+    description: Ingesta y consulta de telemetría.
+  - name: Stream
+    description: Eventos Server-Sent Events para telemetría y alertas.
+  - name: Assistant
+    description: Agente operativo de flota.
+  - name: Settings
+    description: Configuración operativa del backend.
+paths:
+  /healthz:
+    get:
+      tags: [Health]
+      summary: Liveness compatible
+      operationId: liveLegacy
+      responses:
+        "200":
+          description: Proceso HTTP activo.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LiveResponse"
+              examples:
+                alive:
+                  value:
+                    status: alive
+  /health/live:
+    get:
+      tags: [Health]
+      summary: Liveness del proceso
+      operationId: live
+      responses:
+        "200":
+          description: Proceso HTTP activo.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LiveResponse"
+  /health/ready:
+    get:
+      tags: [Health]
+      summary: Readiness de dependencias
+      operationId: ready
+      responses:
+        "200":
+          description: Todas las dependencias requeridas están listas.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadinessReport"
+        "503":
+          description: Al menos una dependencia no está lista.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadinessReport"
+  /api/v1/telemetry:
+    post:
+      tags: [Telemetry]
+      summary: Publica un evento de telemetría
+      description: >
+        Valida el payload y publica el evento en Kafka. La persistencia en
+        TimescaleDB ocurre de forma asíncrona por el consumidor.
+      operationId: ingestTelemetry
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TelemetryRequest"
+            examples:
+              sample:
+                value:
+                  eventId: evt-001
+                  schemaVersion: 1
+                  vehicleId: veh-001
+                  driverId: drv-001
+                  occurredAt: "2026-06-23T20:00:00Z"
+                  latitude: 4.62
+                  longitude: -74.08
+                  speedKph: 42.5
+                  headingDegrees: 90
+                  ignitionOn: true
+                  source: mobile
+                  metadata:
+                    deviceModel: Mi A2 Lite
+      responses:
+        "202":
+          description: Evento aceptado para procesamiento.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TelemetryAcceptedResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/DependencyUnavailable"
+  /api/v1/telemetry/bulk:
+    post:
+      tags: [Telemetry]
+      summary: Publica un lote de telemetría
+      description: Acepta entre 1 y 1000 eventos y devuelve resultado por elemento.
+      operationId: ingestTelemetryBulk
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TelemetryBulkRequest"
+      responses:
+        "202":
+          description: Lote evaluado; cada elemento indica si fue aceptado o rechazado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TelemetryBulkResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "503":
+          $ref: "#/components/responses/DependencyUnavailable"
+  /api/v1/telemetry/stream:
+    get:
+      tags: [Stream]
+      summary: Stream SSE de telemetría y alertas
+      description: >
+        Emite comentarios de conexión/keepalive y eventos SSE tipados. Los
+        eventos `telemetry` contienen `TelemetryResponse`; los eventos `alert`
+        contienen `FleetAlert`.
+      operationId: telemetryStream
+      responses:
+        "200":
+          description: Stream Server-Sent Events abierto.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+              examples:
+                telemetry:
+                  value: |
+                    : connected
+
+                    event: telemetry
+                    id: telemetry:evt-001
+                    data: {"eventId":"evt-001","schemaVersion":1,"vehicleId":"veh-001","occurredAt":"2026-06-23T20:00:00Z","latitude":4.62,"longitude":-74.08,"speedKph":42.5,"headingDegrees":90,"ignitionOn":true,"source":"mobile","receivedAt":"2026-06-23T20:00:01Z","metadata":{}}
+        "500":
+          description: El servidor HTTP no soporta streaming.
+  /api/v1/vehicles/latest:
+    get:
+      tags: [Telemetry]
+      summary: Obtiene el último punto por vehículo
+      operationId: latestFleet
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Máximo de vehículos a retornar.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 500
+      responses:
+        "200":
+          description: Snapshot actual de la flota.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FleetSnapshotResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "503":
+          $ref: "#/components/responses/DependencyUnavailable"
+  /api/v1/vehicles/{vehicleId}/telemetry/latest:
+    get:
+      tags: [Telemetry]
+      summary: Obtiene el último punto de un vehículo
+      operationId: latestVehicleTelemetry
+      parameters:
+        - name: vehicleId
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+          example: veh-001
+      responses:
+        "200":
+          description: Último punto persistido del vehículo.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TelemetryResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          description: No existe telemetría para el vehículo.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                notFound:
+                  value:
+                    error: telemetry_not_found
+        "503":
+          $ref: "#/components/responses/DependencyUnavailable"
+  /api/v1/assistant/query:
+    post:
+      tags: [Assistant]
+      summary: Consulta al agente operativo
+      description: >
+        Traduce lenguaje natural a intents operativos allow-listed y consulta
+        datos reales de flota sin ejecutar SQL libre.
+      operationId: askOperationalAssistant
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssistantRequest"
+            examples:
+              stopped:
+                value:
+                  question: "¿Qué vehículos llevan detenidos más de 20 minutos en zonas críticas?"
+              speeding:
+                value:
+                  question: "vehículos con exceso de velocidad"
+      responses:
+        "200":
+          description: Respuesta operacional generada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentAnswer"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "503":
+          $ref: "#/components/responses/DependencyUnavailable"
+  /api/v1/settings/alert-policy:
+    get:
+      tags: [Settings]
+      summary: Obtiene la política de alertas
+      operationId: getAlertPolicy
+      responses:
+        "200":
+          description: Política de alertas vigente.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertPolicy"
+        "503":
+          $ref: "#/components/responses/DependencyUnavailable"
+    put:
+      tags: [Settings]
+      summary: Actualiza la política de alertas
+      description: Cambia el límite de velocidad usado para nuevas alertas.
+      operationId: updateAlertPolicy
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AlertPolicy"
+            examples:
+              default:
+                value:
+                  speedLimitKph: 30
+      responses:
+        "200":
+          description: Política actualizada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertPolicy"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "503":
+          $ref: "#/components/responses/DependencyUnavailable"
+components:
+  responses:
+    BadRequest:
+      description: Payload, parámetros o intención inválidos.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          examples:
+            invalidJson:
+              value:
+                error: invalid_json
+            invalidLimit:
+              value:
+                error: invalid_limit
+    Conflict:
+      description: Conflicto de identidad/idempotencia.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          examples:
+            identityConflict:
+              value:
+                error: telemetry_identity_conflict
+    DependencyUnavailable:
+      description: Dependencia no disponible, circuito abierto o timeout.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          examples:
+            unavailable:
+              value:
+                error: dependency_unavailable
+            circuitOpen:
+              value:
+                error: dependency_circuit_open
+  schemas:
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: string
+          examples: [invalid_json]
+    LiveResponse:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [alive]
+    ReadinessReport:
+      type: object
+      additionalProperties: false
+      required: [status, dependencies]
+      properties:
+        status:
+          type: string
+          enum: [ready, not_ready]
+        dependencies:
+          type: array
+          items:
+            $ref: "#/components/schemas/DependencyHealth"
+    DependencyHealth:
+      type: object
+      additionalProperties: false
+      required: [name, ready, latencyMs]
+      properties:
+        name:
+          type: string
+          examples: [timescaledb, kafka, telemetry-consumer]
+        ready:
+          type: boolean
+        latencyMs:
+          type: number
+          format: double
+          minimum: 0
+        error:
+          type: string
+    TelemetryRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - eventId
+        - schemaVersion
+        - vehicleId
+        - occurredAt
+        - latitude
+        - longitude
+        - speedKph
+        - headingDegrees
+        - ignitionOn
+        - source
+      properties:
+        eventId:
+          type: string
+          minLength: 1
+        schemaVersion:
+          type: integer
+          enum: [1]
+        vehicleId:
+          type: string
+          minLength: 1
+        driverId:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
+        latitude:
+          type: number
+          format: double
+          minimum: -90
+          maximum: 90
+        longitude:
+          type: number
+          format: double
+          minimum: -180
+          maximum: 180
+        speedKph:
+          type: number
+          format: double
+          minimum: 0
+        headingDegrees:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 360
+        ignitionOn:
+          type: boolean
+        source:
+          type: string
+        metadata:
+          type: object
+          additionalProperties:
+            type: string
+          default: {}
+    TelemetryResponse:
+      allOf:
+        - $ref: "#/components/schemas/TelemetryRequest"
+        - type: object
+          additionalProperties: false
+          required: [receivedAt]
+          properties:
+            receivedAt:
+              type: string
+              format: date-time
+    TelemetryAcceptedResponse:
+      type: object
+      additionalProperties: false
+      required: [eventId, schemaVersion, status]
+      properties:
+        eventId:
+          type: string
+        schemaVersion:
+          type: integer
+          enum: [1]
+        status:
+          type: string
+          enum: [accepted]
+    TelemetryBulkRequest:
+      type: object
+      additionalProperties: false
+      required: [telemetry]
+      properties:
+        telemetry:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items:
+            $ref: "#/components/schemas/TelemetryRequest"
+    TelemetryBulkResponse:
+      type: object
+      additionalProperties: false
+      required: [results]
+      properties:
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/TelemetryBulkResult"
+    TelemetryBulkResult:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        eventId:
+          type: string
+        schemaVersion:
+          type: integer
+          enum: [1]
+        status:
+          type: string
+          enum: [accepted, rejected]
+        error:
+          type: string
+    FleetSnapshotResponse:
+      type: object
+      additionalProperties: false
+      required: [vehicles]
+      properties:
+        vehicles:
+          type: array
+          items:
+            $ref: "#/components/schemas/TelemetryResponse"
+    FleetAlert:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - type
+        - severity
+        - vehicleId
+        - occurredAt
+        - message
+        - telemetryId
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          enum: [speeding, ignition_off]
+        severity:
+          type: string
+          enum: [warning, critical]
+        vehicleId:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
+        message:
+          type: string
+        telemetryId:
+          type: string
+    AssistantRequest:
+      type: object
+      additionalProperties: false
+      required: [question]
+      properties:
+        question:
+          type: string
+          minLength: 1
+    AgentAnswer:
+      type: object
+      additionalProperties: false
+      required: [question, answer, intent, generatedAt, vehicles]
+      properties:
+        question:
+          type: string
+        answer:
+          type: string
+        intent:
+          type: string
+          enum:
+            - stopped_vehicles
+            - fleet_analytics_summary
+            - speeding_vehicles
+            - low_speed_vehicles
+        generatedAt:
+          type: string
+          format: date-time
+        vehicles:
+          type: array
+          items:
+            $ref: "#/components/schemas/StoppedVehicle"
+        analytics:
+          type: array
+          items:
+            $ref: "#/components/schemas/FleetAnalyticsSummary"
+        speeding:
+          type: array
+          items:
+            $ref: "#/components/schemas/SpeedingVehicle"
+        lowSpeed:
+          type: array
+          items:
+            $ref: "#/components/schemas/SpeedingVehicle"
+    StoppedVehicle:
+      type: object
+      additionalProperties: false
+      required:
+        - vehicleId
+        - latitude
+        - longitude
+        - stoppedMinutes
+        - lastMovementAt
+        - lastSeenAt
+      properties:
+        vehicleId:
+          type: string
+        driverId:
+          type: string
+        latitude:
+          type: number
+          format: double
+        longitude:
+          type: number
+          format: double
+        stoppedMinutes:
+          type: number
+          format: double
+        lastMovementAt:
+          type: string
+          format: date-time
+        lastSeenAt:
+          type: string
+          format: date-time
+        criticalZone:
+          type: string
+    FleetAnalyticsSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - vehicleId
+        - events
+        - distanceMeters
+        - stoppedSeconds
+        - maxSpeedKph
+      properties:
+        vehicleId:
+          type: string
+        events:
+          type: integer
+          format: int64
+          minimum: 0
+        distanceMeters:
+          type: number
+          format: double
+          minimum: 0
+        stoppedSeconds:
+          type: number
+          format: double
+          minimum: 0
+        maxSpeedKph:
+          type: number
+          format: double
+          minimum: 0
+    SpeedingVehicle:
+      type: object
+      additionalProperties: false
+      required:
+        - vehicleId
+        - latitude
+        - longitude
+        - speedKph
+        - occurredAt
+        - eventId
+      properties:
+        vehicleId:
+          type: string
+        driverId:
+          type: string
+        latitude:
+          type: number
+          format: double
+        longitude:
+          type: number
+          format: double
+        speedKph:
+          type: number
+          format: double
+          minimum: 0
+        occurredAt:
+          type: string
+          format: date-time
+        eventId:
+          type: string
+    AlertPolicy:
+      type: object
+      additionalProperties: false
+      required: [speedLimitKph]
+      properties:
+        speedLimitKph:
+          type: number
+          format: double
+          minimum: 1
+          maximum: 300
+          default: 30

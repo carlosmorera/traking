@@ -1,4 +1,7 @@
-.PHONY: infra-up infra-down migrate backend frontend mobile smoke integration load analytics-up analytics-register analytics-query analytics-smoke analytics-down
+.PHONY: demo infra-up infra-down migrate backend frontend mobile smoke functional realtime-simulation integration load analytics-up analytics-register analytics-query analytics-smoke analytics-down
+
+demo:
+	bash tests/demo/run.sh
 
 infra-up:
 	docker compose up -d
@@ -20,6 +23,12 @@ mobile:
 
 smoke:
 	bash tests/smoke/ingestion.sh
+
+functional:
+	bash tests/functional/web-mobile.sh
+
+realtime-simulation:
+	bash tests/functional/realtime-operations.sh
 
 integration:
 	bash tests/integration/run.sh

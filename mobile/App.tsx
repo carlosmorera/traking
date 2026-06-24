@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Pressable, SafeAreaView, StyleSheet, Text, View } from "react-native";
 import * as Location from "expo-location";
 import {
@@ -7,15 +7,32 @@ import {
   telemetrySyncWorker,
   vehicleId
 } from "./src/runtime";
+import { locationQuality } from "./src/domain/locationQuality";
+import { getPreciseLocation } from "./src/services/preciseLocation";
 
 export default function App() {
   const [status, setStatus] = useState("Inicializando");
   const [queued, setQueued] = useState(0);
   const [backgroundEnabled, setBackgroundEnabled] = useState(false);
+  const [captureBusy, setCaptureBusy] = useState(false);
+  const [backgroundBusy, setBackgroundBusy] = useState(false);
+
+  const observeQueue = useCallback((count: number) => {
+    setQueued(count);
+    setStatus((current) => {
+      if (count === 0 && current.includes("sincronizacion pendiente")) {
+        return "Telemetria sincronizada";
+      }
+      if (count > 0 && current === "Telemetria sincronizada") {
+        return `Sincronizando ${count} evento${count === 1 ? "" : "s"} pendiente${count === 1 ? "" : "s"}`;
+      }
+      return current;
+    });
+  }, []);
 
   useEffect(() => {
     let mounted = true;
-    const unsubscribe = telemetrySyncWorker.start((count) => setQueued(count));
+    const unsubscribe = telemetrySyncWorker.start(observeQueue);
     void backgroundTelemetry.status()
       .then(async (current) => current.captureEnabled
         ? backgroundTelemetry.enable()
@@ -33,39 +50,64 @@ export default function App() {
       mounted = false;
       unsubscribe();
     };
-  }, []);
+  }, [observeQueue]);
 
   async function capturePoint() {
-    setStatus("Capturando ubicacion");
-    const permission = await Location.requestForegroundPermissionsAsync();
-    if (permission.status !== "granted") {
-      setStatus("Permiso de ubicacion denegado");
-      return;
-    }
-    let current: Location.LocationObject;
+    if (captureBusy) return;
+    setCaptureBusy(true);
+    setStatus("Boton recibido · capturando ubicacion");
     try {
-      current = await getLocationWithFallback();
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (permission.status !== "granted") {
+        setStatus("Permiso de ubicacion denegado");
+        return;
+      }
+      let current: Location.LocationObject;
+      try {
+        current = await getPreciseLocation();
+      } catch (error) {
+        setStatus(error instanceof Error ? error.message : "No fue posible obtener la ubicacion");
+        return;
+      }
+      setStatus("Ubicacion capturada · guardando punto local");
+      await telemetryQueue.enqueue({
+        vehicleId,
+        occurredAt: new Date(current.timestamp).toISOString(),
+        latitude: current.coords.latitude,
+        longitude: current.coords.longitude,
+        speedKph: Math.max(0, (current.coords.speed ?? 0) * 3.6),
+        headingDegrees: Math.max(0, current.coords.heading ?? 0),
+        ignitionOn: true,
+        source: "driver-mobile",
+        metadata: {
+          accuracyMeters: String(current.coords.accuracy ?? ""),
+          locationQuality: locationQuality(current.coords.accuracy)
+        }
+      });
+      setQueued(await telemetryQueue.countPending());
+      setStatus("Punto guardado · sincronizando pendientes");
+      await telemetrySyncWorker.flushOnce(observeQueue);
+      const pending = await telemetryQueue.countPending();
+      setQueued(pending);
+      const accuracy = Math.round(current.coords.accuracy ?? 0);
+      const quality = locationQuality(current.coords.accuracy);
+      const precisionLabel = quality === "precise" ? "precisa" : "aproximada";
+      setStatus(pending === 0
+        ? `Punto sincronizado · ${precisionLabel} ${accuracy} m`
+        : `Punto local · ${precisionLabel} ${accuracy} m · sincronizacion pendiente`);
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "No fue posible obtener la ubicacion");
-      return;
+      setStatus(error instanceof Error ? error.message : "No fue posible guardar la coordenada");
+    } finally {
+      setCaptureBusy(false);
     }
-    await telemetryQueue.enqueue({
-      vehicleId,
-      occurredAt: new Date(current.timestamp).toISOString(),
-      latitude: current.coords.latitude,
-      longitude: current.coords.longitude,
-      speedKph: Math.max(0, (current.coords.speed ?? 0) * 3.6),
-      headingDegrees: Math.max(0, current.coords.heading ?? 0),
-      ignitionOn: true,
-      source: "driver-mobile",
-      metadata: { accuracyMeters: String(current.coords.accuracy ?? "") }
-    });
-    setQueued(await telemetryQueue.countPending());
-    setStatus("Punto guardado localmente");
   }
 
   async function toggleBackgroundCapture() {
-    setStatus(backgroundEnabled ? "Deteniendo captura en segundo plano" : "Solicitando permisos");
+    if (backgroundBusy) return;
+    setBackgroundBusy(true);
+    setStatus(backgroundEnabled
+      ? "Boton recibido · deteniendo captura continua"
+      : "Boton recibido · solicitando captura continua");
     try {
       const next = backgroundEnabled
         ? await backgroundTelemetry.disable()
@@ -76,8 +118,15 @@ export default function App() {
         : "Captura en segundo plano detenida");
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "No fue posible cambiar la captura");
+    } finally {
+      setBackgroundBusy(false);
     }
   }
+
+  const captureButtonLabel = captureBusy ? "Guardando coordenada..." : "Guardar coordenada";
+  const backgroundButtonLabel = backgroundBusy
+    ? backgroundEnabled ? "Deteniendo captura..." : "Activando captura..."
+    : backgroundEnabled ? "Detener captura continua" : "Activar captura continua";
 
   return (
     <SafeAreaView style={styles.screen}>
@@ -91,39 +140,35 @@ export default function App() {
         <Text style={styles.label}>Pendientes por sincronizar</Text>
         <Text style={styles.value}>{queued}</Text>
       </View>
-      <Pressable style={styles.button} onPress={capturePoint}>
-        <Text style={styles.buttonText}>Guardar coordenada</Text>
+      <Pressable
+        accessibilityLabel={captureButtonLabel}
+        accessibilityState={{ disabled: captureBusy }}
+        disabled={captureBusy}
+        style={({ pressed }) => [
+          styles.button,
+          pressed && styles.pressedButton,
+          captureBusy && styles.disabledButton
+        ]}
+        onPress={capturePoint}
+      >
+        <Text style={styles.buttonText}>{captureButtonLabel}</Text>
       </Pressable>
       <Pressable
-        style={[styles.button, backgroundEnabled && styles.stopButton]}
+        accessibilityLabel={backgroundButtonLabel}
+        accessibilityState={{ disabled: backgroundBusy }}
+        disabled={backgroundBusy}
+        style={({ pressed }) => [
+          styles.button,
+          backgroundEnabled && styles.stopButton,
+          pressed && styles.pressedButton,
+          backgroundBusy && styles.disabledButton
+        ]}
         onPress={toggleBackgroundCapture}
       >
-        <Text style={styles.buttonText}>
-          {backgroundEnabled ? "Detener captura continua" : "Activar captura continua"}
-        </Text>
+        <Text style={styles.buttonText}>{backgroundButtonLabel}</Text>
       </Pressable>
     </SafeAreaView>
   );
-}
-
-async function getLocationWithFallback(): Promise<Location.LocationObject> {
-  const currentPosition = Location.getCurrentPositionAsync({
-    accuracy: Location.Accuracy.Balanced
-  });
-  const timeout = new Promise<never>((_, reject) => {
-    setTimeout(() => reject(new Error("location_timeout")), 15_000);
-  });
-
-  try {
-    return await Promise.race([currentPosition, timeout]);
-  } catch {
-    const lastKnown = await Location.getLastKnownPositionAsync({
-      maxAge: 5 * 60_000,
-      requiredAccuracy: 500
-    });
-    if (lastKnown) return lastKnown;
-    throw new Error("No hay una ubicacion reciente disponible");
-  }
 }
 
 const styles = StyleSheet.create({
@@ -136,5 +181,7 @@ const styles = StyleSheet.create({
   value: { color: "#182026", fontSize: 22, fontWeight: "700" },
   button: { minHeight: 52, borderRadius: 8, backgroundColor: "#2563eb", alignItems: "center", justifyContent: "center" },
   stopButton: { backgroundColor: "#b91c1c" },
+  pressedButton: { opacity: 0.78, transform: [{ scale: 0.98 }] },
+  disabledButton: { opacity: 0.62 },
   buttonText: { color: "#ffffff", fontWeight: "800" }
 });
